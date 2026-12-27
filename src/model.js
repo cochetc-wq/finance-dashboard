@@ -1,0 +1,119 @@
+// Categories, learning and the money analysis. No DOM here.
+import { norm, MONTH_WORDS } from './parse.js';
+
+const c = (id, name, type, kw = '') => ({ id, name, type, keywords: kw.split(',').map(s => s.trim()).filter(Boolean) });
+export const TYPES = { income: 'Income', essential: 'Essential', flexible: 'Flexible', saving: 'Saving', ignore: 'Ignored' };
+export const DEFAULT_CATEGORIES = () => [
+  c('salary', 'Salary', 'income', 'salary, payroll, wages, salaire, gehalt, lohn, nomina, stipendio'),
+  c('otherin', 'Other income', 'income', 'interest paid, cashback, dividend, allocation, benefit payment'),
+  c('housing', 'Housing', 'essential', 'rent, loyer, miete, mortgage, landlord, alquiler, affitto, syndic, immobilier, letting'),
+  c('utilities', 'Bills and utilities', 'essential', 'electric, electricity, energy, water, broadband, internet, telecom, mobile, edf, engie, vodafone, telekom, stadtwerke, council tax, eau'),
+  c('groceries', 'Groceries', 'essential', 'grocer, grocers, grocery, supermarket, supermarche, carrefour, auchan, leclerc, intermarche, monoprix, franprix, lidl, aldi, tesco, sainsbury, waitrose, rewe, edeka, mercadona, albert heijn, bakery, boulangerie'),
+  c('transport', 'Transport', 'essential', 'transit, metro, train, rail, sncf, ratp, bus, parking, fuel, petrol, shell, esso, totalenergies, uber, bolt, taxi, toll, peage'),
+  c('health', 'Health', 'essential', 'pharmacy, pharmacie, apotheke, dentist, dental, doctor, clinic, hospital, optician, medical, laboratoire'),
+  c('insurance', 'Insurance', 'essential', 'insurance, assurance, versicherung, mutuelle, axa, allianz, maif, macif'),
+  c('taxfees', 'Tax and bank fees', 'essential', 'tax, impot, impots, dgfip, bank fee, account fee, frais, cotisation, finanzamt'),
+  c('eatingout', 'Eating out', 'flexible', 'restaurant, cafe, coffee, pizza, pizzeria, burger, sushi, bistro, brasserie, bar, deliveroo, uber eats, mcdonald, starbucks, kitchen'),
+  c('shopping', 'Shopping', 'flexible', 'amazon, amzn, zalando, ikea, fnac, zara, h&m, decathlon, apple store, department store, clothing, ebay, vinted'),
+  c('subs', 'Subscriptions', 'flexible', 'netflix, spotify, disney, prime video, youtube, icloud, apple.com, google one, streaming, gym, fitness, membership'),
+  c('leisure', 'Leisure', 'flexible', 'cinema, theatre, concert, museum, books, bookshop, steam, ticket, tickets, sport'),
+  c('travel', 'Travel', 'flexible', 'hotel, airbnb, booking.com, airline, airways, air france, easyjet, ryanair, hostel, expedia, eurostar'),
+  c('cash', 'Cash withdrawals', 'flexible', 'atm, cash withdrawal, retrait, geldautomat, dab, cajero'),
+  c('savings', 'Savings and investments', 'saving', 'savings, premium bonds, ns&i, nsandi, livret, epargne, sparkonto, tagesgeld, brokerage, investment, trade republic, isa'),
+  c('transfer', 'Own transfers', 'ignore', 'own account, internal transfer, virement interne'),
+];
+export const NONE = { id: 'none', name: 'Uncategorised', type: 'none', keywords: [] };
+export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, months: 3, saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {} } });
+
+const NOISE = new Set(('card payment purchase visa mastercard maestro contactless pos direct debit credit carte cb paiement achat prlv prelevement sepa virement vir recu emis kartenzahlung lastschrift ref reference on from to the transfer dd standing order du de par via web online ' +
+  'gbr fra deu esp ita nld usa eur gbp usd chf ltd sarl sas gmbh inc limited plc ' +
+  'advice confirms vis dd bp obp cr so atm tfr pmt pim iap chq mbp internet paypal sumup zettle www').split(' ').concat(MONTH_WORDS.filter(m => m.length < 5)));
+export function merchantKey(desc) {
+  const plain = norm(desc).replace(/\bwww\./g, '').replace(/\bamazon prime\S*.*|\bamzn ?prime\S*.*/, 'amazon prime').replace(/\b(amzn|amazon)(?! prime)\S*.*/, 'amazon')
+    .replace(/(?:www\.)?([a-z0-9-]{3,})\.(?:co\.?u\w*|com\w*|org\w*|net\w*)/g, '$1 ');
+  const all = plain.replace(/[^a-z0-9&.' ]+/g, ' ').split(' ').map(w => w.replace(/^[.'&]+|[.'&]+$/g, '')).filter(Boolean);
+  const w = all.filter(x => !/\d/.test(x) && x.length > 1 && !NOISE.has(x));
+  return (w.length ? w.slice(0, 4) : all.slice(0, 4)).join(' ') || 'unknown';
+}
+export const looksPersonal = desc => /\b(transfer|virement|vir|uberweisung|bonifico|transferencia|overboeking|faster payment|standing order|zelle|paypal|wero|lydia|bizum|obp|bp|so|tfr)\b/.test(norm(desc));
+
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// What you teach is stored per direction: "ovo energy" is money out, "+ovo energy" is money in.
+export const memoryKey = t => (t.cents > 0 ? '+' : '') + merchantKey(t.desc);
+export const memoryLabel = k => k[0] === '+' ? k.slice(1) + ' (money in)' : k;
+const COMMON = new Set('the royal old new city hotel cafe bar shop store stores garden castle saint national great little coffee house east west north south'.split(' '));
+// Order of trust: your fix for one transaction, a matched transfer between your accounts,
+// your fix for the merchant, keyword rules, then AI.
+export function makeCategoriser(s, pairs = new Set()) {
+  const cats = new Map(s.categories.map(x => [x.id, x])), ignore = s.categories.find(x => x.type === 'ignore')?.id;
+  const rules = s.categories.flatMap(x => x.keywords.map(k => norm(k)).filter(Boolean).map(k => ({ id: x.id, type: x.type, len: k.length, re: new RegExp(`(^|[^a-z0-9])${esc(k)}(?=$|[^a-z0-9])`) }))).sort((a, b) => b.len - a.len);
+  const two = new Map(), one = new Map(), known = Object.entries(s.learned).filter(([, v]) => cats.has(v));
+  const vote = (m, k, v) => { const x = m.get(k) ?? m.set(k, { v, n: 0, clash: false }).get(k); x.n++; if (x.v !== v) x.clash = true; };
+  for (const [k, v] of known) { const sign = k[0] === '+' ? '+' : '', w = k.slice(sign.length).split(' '); if (w[1]) vote(two, sign + w[0] + ' ' + w[1], v); if (w[0].length > 3 && !COMMON.has(w[0])) vote(one, sign + w[0], v); }
+  const recall = (sign, key) => {
+    if (key === 'unknown') return; // masked descriptions share nothing but their mask
+    if (cats.has(s.learned[sign + key])) return s.learned[sign + key];
+    const w = key.split(' '), a = w[1] && two.get(sign + w[0] + ' ' + w[1]); if (a && !a.clash) return a.v;
+    const b = one.get(sign + w[0]); if (b && !b.clash && (b.n > 1 || cats.has(s.learned[sign + w[0]]))) return b.v; // several branches, all filed the same way
+  };
+  const memo = new Map();
+  const byMerchant = t => {
+    const into = t.cents > 0, mk = (into ? '+' : '') + t.desc; if (memo.has(mk)) return memo.get(mk);
+    const key = merchantKey(t.desc), d = norm(t.desc); let cat, how;
+    if (cat = recall(into ? '+' : '', key)) how = 'you';
+    else if (into && key !== 'unknown' && cats.has(cat = s.learned[key])) how = 'you'; // a refund follows the purchase
+    else if (cat = rules.find(x => (into || x.type !== 'income') && x.re.test(d))?.id) how = 'rule';
+    else if (key !== 'unknown' && cats.has(cat = s.ai[(into ? '+' : '') + key])) how = 'ai';
+    else { cat = 'none'; how = null; }
+    const r = { cat, how, key }; memo.set(mk, r); return r;
+  };
+  return t => cats.has(s.overrides[t.id]) ? { cat: s.overrides[t.id], how: 'one', key: merchantKey(t.desc) } : pairs.has(t.id) && ignore ? { cat: ignore, how: 'pair', key: merchantKey(t.desc) } : byMerchant(t);
+}
+
+// "Reste a vivre": last month's income, minus last month's essentials, minus what has already gone
+// on flexible spending and saving this month.
+export function leftToSpend(months, month) {
+  const i = months.findIndex(m => m.month === month), a = months[i - 1], b = months[i];
+  return a && b ? { value: a.income - a.essential - b.flexible - b.unknown - b.saved, income: a.income, essential: a.essential, used: b.flexible + b.unknown, saved: b.saved } : null;
+}
+
+export const sum = a => a.reduce((x, y) => x + y, 0);
+export const mean = a => a.length ? sum(a) / a.length : 0;
+export const quantile = (a, q) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), p = (s.length - 1) * q, i = Math.floor(p); return s[i] + ((s[i + 1] ?? s[i]) - s[i]) * (p - i); };
+export const nextMonth = m => { const [y, n] = m.split('-').map(Number); return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`; };
+export const monthsBetween = (a, b) => { const r = []; for (let m = a; m <= b && r.length < 1200; m = nextMonth(m)) r.push(m); return r; };
+
+export function byMonth(txs, catOf) {
+  if (!txs.length) return [];
+  const lo = txs[0].date, hi = txs.at(-1).date;
+  const map = new Map(monthsBetween(lo.slice(0, 7), hi.slice(0, 7)).map(m => [m, { month: m, income: 0, spending: 0, essential: 0, flexible: 0, unknown: 0, saved: 0, cats: {}, n: 0 }]));
+  for (const t of txs) {
+    const m = map.get(t.date.slice(0, 7)), k = catOf(t.cat); m.n++;
+    m.cats[t.cat] = (m.cats[t.cat] || 0) + t.cents;
+    if (k.type === 'income' || (k.type === 'none' && t.cents > 0)) m.income += t.cents;
+    else if (k.type === 'saving') m.saved -= t.cents;
+    else if (k.type !== 'ignore') { m.spending -= t.cents; m[k.type === 'none' ? 'unknown' : k.type] -= t.cents; }
+  }
+  const r = [...map.values()], lastDay = new Date(Date.UTC(+hi.slice(0, 4), +hi.slice(5, 7), 0)).getUTCDate();
+  for (const m of r) { m.net = m.income - m.spending; m.complete = m.n > 0; }
+  if (+lo.slice(8) > 5) r[0].complete = false;
+  if (+hi.slice(8) < lastDay - 4) r.at(-1).complete = false;
+  return r;
+}
+export function capacity(months) {
+  const m = months.filter(x => x.complete), net = m.map(x => x.net), avg = mean(net);
+  return { n: m.length, avg, cautious: Math.min(quantile(net, .25), avg), low: net.length ? Math.min(...net) : 0, essential: mean(m.map(x => x.essential)), spending: mean(m.map(x => x.spending)), income: mean(m.map(x => x.income)), saved: mean(m.map(x => x.saved)), short: net.filter(x => x < 0).length };
+}
+export function recurring(txs) {
+  const g = {}, end = txs.at(-1)?.date; for (const t of txs) if (t.cents < 0) (g[t.key] ??= []).push(t);
+  const day = s => Date.parse(s) / 864e5, out = [];
+  for (const [key, l] of Object.entries(g)) {
+    if (l.length < 3) continue;
+    const gaps = l.slice(1).map((t, i) => day(t.date) - day(l[i].date)), mid = quantile(gaps, .5), amt = quantile(l.map(t => -t.cents), .5);
+    if (mid < 26 || mid > 35 || gaps.filter(x => x >= 24 && x <= 38).length < gaps.length * .8) continue;
+    if (l.filter(t => Math.abs(-t.cents - amt) <= amt * .25).length < l.length * .8 || day(end) - day(l.at(-1).date) > 45) continue;
+    const last = -l.at(-1).cents, first = -l[0].cents;
+    out.push({ key, name: l.at(-1).desc, cat: l.at(-1).cat, last, first, since: l[0].date, n: l.length });
+  }
+  return out.sort((a, b) => b.last - a.last);
+}
