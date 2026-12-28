@@ -2,27 +2,28 @@
 import { norm, MONTH_WORDS } from './parse.js';
 
 const c = (id, name, type, kw = '') => ({ id, name, type, keywords: kw.split(',').map(s => s.trim()).filter(Boolean) });
-export const TYPES = { income: 'Income', essential: 'Essential', flexible: 'Flexible', saving: 'Saving', ignore: 'Ignored' };
+export const TYPES = { income: 'Revenus', essential: 'Essentiel', flexible: 'Non essentiel', saving: 'Épargne', ignore: 'Ignoré' };
+export const OLD_NAMES = { salary: 'Salary', otherin: 'Other income', housing: 'Housing', utilities: 'Bills and utilities', groceries: 'Groceries', transport: 'Transport', health: 'Health', insurance: 'Insurance', taxfees: 'Tax and bank fees', eatingout: 'Eating out', shopping: 'Shopping', subs: 'Subscriptions', leisure: 'Leisure', travel: 'Travel', cash: 'Cash withdrawals', savings: 'Savings and investments', transfer: 'Own transfers' };
 export const DEFAULT_CATEGORIES = () => [
-  c('salary', 'Salary', 'income', 'salary, payroll, wages, salaire, gehalt, lohn, nomina, stipendio'),
-  c('otherin', 'Other income', 'income', 'interest paid, cashback, dividend, allocation, benefit payment'),
-  c('housing', 'Housing', 'essential', 'rent, loyer, miete, mortgage, landlord, alquiler, affitto, syndic, immobilier, letting'),
-  c('utilities', 'Bills and utilities', 'essential', 'electric, electricity, energy, water, broadband, internet, telecom, mobile, edf, engie, vodafone, telekom, stadtwerke, council tax, eau'),
-  c('groceries', 'Groceries', 'essential', 'grocer, grocers, grocery, supermarket, supermarche, carrefour, auchan, leclerc, intermarche, monoprix, franprix, lidl, aldi, tesco, sainsbury, waitrose, rewe, edeka, mercadona, albert heijn, bakery, boulangerie'),
-  c('transport', 'Transport', 'essential', 'transit, metro, train, rail, sncf, ratp, bus, parking, fuel, petrol, shell, esso, totalenergies, uber, bolt, taxi, toll, peage'),
-  c('health', 'Health', 'essential', 'pharmacy, pharmacie, apotheke, dentist, dental, doctor, clinic, hospital, optician, medical, laboratoire'),
-  c('insurance', 'Insurance', 'essential', 'insurance, assurance, versicherung, mutuelle, axa, allianz, maif, macif'),
-  c('taxfees', 'Tax and bank fees', 'essential', 'tax, impot, impots, dgfip, bank fee, account fee, frais, cotisation, finanzamt'),
-  c('eatingout', 'Eating out', 'flexible', 'restaurant, cafe, coffee, pizza, pizzeria, burger, sushi, bistro, brasserie, bar, deliveroo, uber eats, mcdonald, starbucks, kitchen'),
-  c('shopping', 'Shopping', 'flexible', 'amazon, amzn, zalando, ikea, fnac, zara, h&m, decathlon, apple store, department store, clothing, ebay, vinted'),
-  c('subs', 'Subscriptions', 'flexible', 'netflix, spotify, disney, prime video, youtube, icloud, apple.com, google one, streaming, gym, fitness, membership'),
-  c('leisure', 'Leisure', 'flexible', 'cinema, theatre, concert, museum, books, bookshop, steam, ticket, tickets, sport'),
-  c('travel', 'Travel', 'flexible', 'hotel, airbnb, booking.com, airline, airways, air france, easyjet, ryanair, hostel, expedia, eurostar'),
-  c('cash', 'Cash withdrawals', 'flexible', 'atm, cash withdrawal, retrait, geldautomat, dab, cajero'),
-  c('savings', 'Savings and investments', 'saving', 'savings, premium bonds, ns&i, nsandi, livret, epargne, sparkonto, tagesgeld, brokerage, investment, trade republic, isa'),
-  c('transfer', 'Own transfers', 'ignore', 'own account, internal transfer, virement interne'),
+  c('salary', 'Salaire', 'income', 'salary, payroll, wages, salaire, gehalt, lohn, nomina, stipendio'),
+  c('otherin', 'Autres revenus', 'income', 'interest paid, cashback, dividend, allocation, benefit payment'),
+  c('housing', 'Logement', 'essential', 'rent, loyer, miete, mortgage, landlord, alquiler, affitto, syndic, immobilier, letting'),
+  c('utilities', 'Factures', 'essential', 'electric, electricity, energy, water, broadband, internet, telecom, mobile, edf, engie, vodafone, telekom, stadtwerke, council tax, eau'),
+  c('groceries', 'Courses', 'essential', 'grocer, grocers, grocery, supermarket, supermarche, carrefour, auchan, leclerc, intermarche, monoprix, franprix, lidl, aldi, tesco, sainsbury, waitrose, rewe, edeka, mercadona, albert heijn, bakery, boulangerie'),
+  c('transport', 'Transports', 'essential', 'transit, metro, train, rail, sncf, ratp, bus, parking, fuel, petrol, shell, esso, totalenergies, uber, bolt, taxi, toll, peage'),
+  c('health', 'Santé', 'essential', 'pharmacy, pharmacie, apotheke, dentist, dental, doctor, clinic, hospital, optician, medical, laboratoire'),
+  c('insurance', 'Assurances', 'essential', 'insurance, assurance, versicherung, mutuelle, axa, allianz, maif, macif'),
+  c('taxfees', 'Impôts et frais bancaires', 'essential', 'tax, impot, impots, dgfip, bank fee, account fee, frais, cotisation, finanzamt'),
+  c('eatingout', 'Restaurants', 'flexible', 'restaurant, cafe, coffee, pizza, pizzeria, burger, sushi, bistro, brasserie, bar, deliveroo, uber eats, mcdonald, starbucks, kitchen'),
+  c('shopping', 'Achats', 'flexible', 'amazon, amzn, zalando, ikea, fnac, zara, h&m, decathlon, apple store, department store, clothing, ebay, vinted'),
+  c('subs', 'Abonnements', 'flexible', 'netflix, spotify, disney, prime video, youtube, icloud, apple.com, google one, streaming, gym, fitness, membership'),
+  c('leisure', 'Loisirs', 'flexible', 'cinema, theatre, concert, museum, books, bookshop, steam, ticket, tickets, sport'),
+  c('travel', 'Voyages', 'flexible', 'hotel, airbnb, booking.com, airline, airways, air france, easyjet, ryanair, hostel, expedia, eurostar'),
+  c('cash', 'Retraits d’espèces', 'flexible', 'atm, cash withdrawal, retrait, geldautomat, dab, cajero'),
+  c('savings', 'Épargne et placements', 'saving', 'savings, premium bonds, ns&i, nsandi, livret, epargne, sparkonto, tagesgeld, brokerage, investment, trade republic, isa'),
+  c('transfer', 'Virements internes', 'ignore', 'own account, internal transfer, virement interne'),
 ];
-export const NONE = { id: 'none', name: 'Uncategorised', type: 'none', keywords: [] };
+export const NONE = { id: 'none', name: 'Non classé', type: 'none', keywords: [] };
 export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, months: 3, saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {} } });
 
 const NOISE = new Set(('card payment purchase visa mastercard maestro contactless pos direct debit credit carte cb paiement achat prlv prelevement sepa virement vir recu emis kartenzahlung lastschrift ref reference on from to the transfer dd standing order du de par via web online ' +
@@ -40,7 +41,7 @@ export const looksPersonal = desc => /\b(transfer|virement|vir|uberweisung|bonif
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // What you teach is stored per direction: "ovo energy" is money out, "+ovo energy" is money in.
 export const memoryKey = t => (t.cents > 0 ? '+' : '') + merchantKey(t.desc);
-export const memoryLabel = k => k[0] === '+' ? k.slice(1) + ' (money in)' : k;
+export const memoryLabel = k => k[0] === '+' ? k.slice(1) + ' (entrée)' : k;
 const COMMON = new Set('the royal old new city hotel cafe bar shop store stores garden castle saint national great little coffee house east west north south'.split(' '));
 // Order of trust: your fix for one transaction, a matched transfer between your accounts,
 // your fix for the merchant, keyword rules, then AI.

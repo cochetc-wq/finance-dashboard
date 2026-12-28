@@ -6,8 +6,8 @@ const html = fs.readFileSync('src/index.html', 'utf8').replace('/*DEMO*/', () =>
 fs.writeFileSync('finance-dashboard.html', html); 
 // the same app for a web address: installable on an iPad and usable offline
 fs.mkdirSync('docs', { recursive: true });
-fs.writeFileSync('docs/index.html', html.replace('<style>', () => '<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-title" content="Money"><meta name="robots" content="noindex">\n<style>'));
-fs.writeFileSync('docs/manifest.webmanifest', JSON.stringify({ name: 'Money overview', short_name: 'Money', start_url: './', scope: './', display: 'standalone', background_color: '#f4f5f3', theme_color: '#f4f5f3', icons: [180, 512].map(n => ({ src: `icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })) }));
+fs.writeFileSync('docs/index.html', html.replace('<style>', () => '<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-title" content="Finances"><meta name="robots" content="noindex">\n<style>'));
+fs.writeFileSync('docs/manifest.webmanifest', JSON.stringify({ name: 'Mes finances', short_name: 'Finances', lang: 'fr', start_url: './', scope: './', display: 'standalone', background_color: '#f4f5f3', theme_color: '#f4f5f3', icons: [180, 512].map(n => ({ src: `icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png' })) }));
 fs.writeFileSync('docs/sw.js', `const C = 'money-${createHash('sha256').update(html).digest('hex').slice(0, 12)}', F = ['./', 'manifest.webmanifest', 'icon-180.png'];
 addEventListener('install', e => { skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(F))); });
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('money-') && x !== C).map(x => caches.delete(x)))).then(() => clients.claim())));

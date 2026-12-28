@@ -1,11 +1,11 @@
-# Money overview
+# Mes finances
 
-Reads bank statements (CSV and PDF) inside the browser and shows spending, budget and savings capacity. No server and no uploads.
+Lit des relevés bancaires (CSV et PDF) dans le navigateur et montre les dépenses, le budget et la capacité d'épargne. Pas de serveur, aucun envoi de relevés.
 
-- `finance-dashboard.html`: the whole app in one file, for a computer.
-- `docs/`: the same app for a web address (GitHub Pages: branch `main`, folder `/docs`). Installable on an iPad, works offline.
-- `demo-statements/` and `test/fixtures/`: invented data.
+- `finance-dashboard.html` : toute l'application en un seul fichier, pour un ordinateur.
+- `docs/` : la même application pour une adresse web (GitHub Pages : branche `main`, dossier `/docs`). S'installe sur un iPad et fonctionne hors ligne.
+- `demo-statements/` et `test/fixtures/` : données inventées.
 
-Never commit real statements or `finance-settings.json`; `.gitignore` blocks the usual names.
+Ne jamais ajouter de vrais relevés ni `finance-settings.json` : `.gitignore` bloque les noms habituels.
 
     npm install && npm test && npm run build

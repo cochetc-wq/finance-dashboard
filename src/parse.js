@@ -136,9 +136,9 @@ export const csvSignature = (rows, map) => map.header >= 0 ? rows[map.header].ma
 export function parseCsv(rows, map) {
   const warnings = [], body = rows.slice(map.header + 1);
   if (map.date < 0 || (map.amount < 0 && (map.debit < 0 || map.credit < 0)))
-    return { txs: [], warnings, status: 'needs-columns', note: 'I could not tell which columns hold the date and the amount.' };
+    return { txs: [], warnings, status: 'needs-columns', note: 'Impossible de trouver les colonnes de la date et du montant.' };
   const ord = dateOrder(body.map(r => r[map.date]));
-  if (!ord.sure) warnings.push('Dates could be day-first or month-first. Day-first was assumed.');
+  if (!ord.sure) warnings.push('L’ordre du jour et du mois est ambigu dans les dates. Le jour a été supposé en premier.');
   const txs = []; let bad = 0;
   for (const r of body) {
     const d = readDate(r[map.date], ord.order);
@@ -149,16 +149,16 @@ export function parseCsv(rows, map) {
     const bal = map.balance >= 0 ? readAmount(r[map.balance]) : null;
     txs.push({ date: iso(d.y, d.m, d.d), cents: map.flip ? -c : c, desc: [...new Set(map.desc.map(i => r[i]).filter(Boolean))].join(' ') || '(no description)', bal: bal?.cents ?? null });
   }
-  if (bad) warnings.push(`${bad} line${bad > 1 ? 's' : ''} without a usable date and amount ${bad > 1 ? 'were' : 'was'} skipped.`);
-  if (!txs.length) return { txs, warnings, status: 'needs-columns', note: 'No transactions could be read with these columns.' };
-  if (map.amount >= 0 && !map.flip && txs.every(t => t.cents >= 0)) warnings.push('Every amount is positive, so money out may be read as money in. Check the columns.');
+  if (bad) warnings.push(`${bad} ligne${bad > 1 ? 's' : ''} sans date ni montant utilisables, ignorée${bad > 1 ? 's' : ''}.`);
+  if (!txs.length) return { txs, warnings, status: 'needs-columns', note: 'Aucune transaction n’a pu être lue avec ces colonnes.' };
+  if (map.amount >= 0 && !map.flip && txs.every(t => t.cents >= 0)) warnings.push('Tous les montants sont positifs : des dépenses sont peut-être lues comme des entrées. Vérifiez les colonnes.');
   // newest-first files are reversed so the order is chronological
   if (txs[0].date > txs.at(-1).date || (txs[0].date === txs.at(-1).date && chainBreaks(txs) > chainBreaks([...txs].reverse()))) txs.reverse();
-  let status = 'unchecked', note = 'No balance column, so the total cannot be checked.', opening = null, closing = null;
+  let status = 'unchecked', note = 'Pas de colonne de solde, le total ne peut donc pas être vérifié.', opening = null, closing = null;
   if (txs.length > 1 && txs.every(t => t.bal != null)) {
     const breaks = chainBreaks(txs);
     status = breaks ? 'mismatch' : 'ok';
-    note = breaks ? `The running balance does not follow from the amounts in ${breaks} place${breaks > 1 ? 's' : ''}.` : 'Every amount agrees with the running balance.';
+    note = breaks ? `Le solde ne correspond pas aux montants à ${breaks} endroit${breaks > 1 ? 's' : ''}.` : 'Tous les montants concordent avec le solde.';
     opening = txs[0].bal - txs[0].cents; closing = txs.at(-1).bal;
   }
   return { txs, warnings, status, note, opening, closing };
@@ -197,9 +197,9 @@ const RE_CODE = /^(VIS|\){2,3}|DD|BP|OBP|CR|SO|ATM|TFR|CHQ|IAP|DR|PIM|MAE|INT)(?
 
 export function parsePdfLines(lines) {
   const warnings = [];
-  if (!lines.length) return { txs: [], warnings, status: 'error', note: 'This PDF has no text in it, so it is probably a scan. Text recognition is not supported yet.' };
+  if (!lines.length) return { txs: [], warnings, status: 'error', note: 'Ce PDF ne contient pas de texte, c’est sans doute un scan. La reconnaissance de texte n’est pas encore prise en charge.' };
   const starts = lines.flatMap(l => l.cells.map(c => c.t)).filter(t => readDate(t) || readDate(t, 'mdy'));
-  const ord = dateOrder(starts); if (!ord.sure) warnings.push('Dates could be day-first or month-first. Day-first was assumed.');
+  const ord = dateOrder(starts); if (!ord.sure) warnings.push('L’ordre du jour et du mois est ambigu dans les dates. Le jour a été supposé en premier.');
   // statement end: latest complete date printed anywhere, used when rows omit the year
   let ref = null;
   for (const l of lines) for (const c of l.cells) {
@@ -278,14 +278,14 @@ export function parsePdfLines(lines) {
     }
   }
   unsure += group.filter(g => !g[1]).length;
-  if (!txs.length) return { txs, warnings, status: 'error', note: 'I could not find a transaction table in this PDF. The layout needs its own reader.' };
+  if (!txs.length) return { txs, warnings, status: 'error', note: 'Aucun tableau de transactions trouvé dans ce PDF. Cette mise en page demande un lecteur adapté.' };
   if (closing == null && hasBal) closing = txs.findLast(t => t.bal != null)?.bal ?? null;
   const sum = txs.reduce((s, t) => s + t.cents, 0); let status, note, diff = null;
   if (opening != null && closing != null) {
     diff = closing - opening - sum; status = diff ? 'mismatch' : 'ok';
-    note = diff ? 'Opening balance plus transactions does not equal the closing balance.' : 'Opening balance plus transactions equals the closing balance.';
-  } else { status = 'unchecked'; note = 'No opening and closing balance found, so the total cannot be checked.'; }
-  if (unsure && status !== 'ok') { status = 'mismatch'; note = `${unsure} amount${unsure > 1 ? 's' : ''} could be money in or money out, and the statement does not say which.`; }
+    note = diff ? 'Le solde initial plus les transactions ne donne pas le solde final.' : 'Le solde initial plus les transactions donne bien le solde final.';
+  } else { status = 'unchecked'; note = 'Soldes initial et final introuvables, le total ne peut donc pas être vérifié.'; }
+  if (unsure && status !== 'ok') { status = 'mismatch'; note = `${unsure} montant${unsure > 1 ? 's' : ''} sans indication d’entrée ou de sortie sur le relevé.`; }
   return { txs, warnings, status, note, diff, opening, closing };
 }
 
