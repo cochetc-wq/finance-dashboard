@@ -24,7 +24,7 @@ export const DEFAULT_CATEGORIES = () => [
   c('transfer', 'Virements internes', 'ignore', 'own account, internal transfer, virement interne'),
 ];
 export const NONE = { id: 'none', name: 'Non classé', type: 'none', keywords: [] };
-export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, months: 3, saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {} } });
+export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, target: null, fund: 'low', saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {} } });
 
 const NOISE = new Set(('card payment purchase visa mastercard maestro contactless pos direct debit credit carte cb paiement achat prlv prelevement sepa virement vir recu emis kartenzahlung lastschrift ref reference on from to the transfer dd standing order du de par via web online ' +
   'gbr fra deu esp ita nld usa eur gbp usd chf ltd sarl sas gmbh inc limited plc ' +
@@ -77,6 +77,9 @@ export function leftToSpend(months, month) {
   const i = months.findIndex(m => m.month === month), a = months[i - 1], b = months[i];
   return a && b ? { value: a.income - a.essential - b.flexible - b.unknown - b.saved, income: a.income, essential: a.essential, used: b.flexible + b.unknown, saved: b.saved } : null;
 }
+
+// Safety fund: 6 months of essential spending, or 3 months of all spending. Uncategorised money counts as spending.
+export function fundRange(k) { const six = Math.max(0, k.essential * 6), three = Math.max(0, k.spending * 3); return { six, three, low: Math.min(six, three), high: Math.max(six, three) }; }
 
 export const sum = a => a.reduce((x, y) => x + y, 0);
 export const mean = a => a.length ? sum(a) / a.length : 0;

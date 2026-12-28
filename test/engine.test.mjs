@@ -40,4 +40,5 @@ await ok('pasted answer: lists, tables of marks, accents, direction, unknown and
   assert.deepEqual(a.result, { 'h&m paris': 'r', '+shop': 'v', shop: 'r', '3 a = b': 'r', '7 days': 'r' }); assert.equal(a.unknown, 1); assert.equal(a.bad.length, 2);
   assert.deepEqual(M.readAnswer("shop = Retraits d'especes", items, [{ id: 'c', name: 'Retraits d’espèces' }]).result, { shop: 'c' });
   assert(items.every(x => M.askText(items, cats).includes(x.key))); });
+await ok('safety fund range works whichever rule is higher', () => { assert.deepEqual(M.fundRange({ essential: 100, spending: 150 }), { six: 600, three: 450, low: 450, high: 600 }); assert.deepEqual(M.fundRange({ essential: 100, spending: 300 }), { six: 600, three: 900, low: 600, high: 900 }); });
 console.log(n, 'passed');
