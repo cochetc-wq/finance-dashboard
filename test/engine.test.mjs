@@ -41,4 +41,8 @@ await ok('pasted answer: lists, tables of marks, accents, direction, unknown and
   assert.deepEqual(M.readAnswer("shop = Retraits d'especes", items, [{ id: 'c', name: 'Retraits d’espèces' }]).result, { shop: 'c' });
   assert(items.every(x => M.askText(items, cats).includes(x.key))); });
 await ok('safety fund range works whichever rule is higher', () => { assert.deepEqual(M.fundRange({ essential: 100, spending: 150 }), { six: 600, three: 450, low: 450, high: 600 }); assert.deepEqual(M.fundRange({ essential: 100, spending: 300 }), { six: 600, three: 900, low: 600, high: 900 }); });
+await ok('reference salary: average, monthly and yearly deductions, covered expenses', () => {
+  const cats = [{ id: 'salary', name: 'S', type: 'income' }, { id: 'o', name: 'O', type: 'income' }, { id: 'h', name: 'H', type: 'essential' }], ms = [{ complete: true, cats: { salary: 900, o: 50 } }, { complete: true, cats: { salary: 1100 } }, { complete: false, cats: { salary: 1 } }];
+  const s = M.salary(ms, cats, [{ cat: 'h', amount: 200, per: 'month' }, { cat: 'h', amount: 1200, per: 'year' }, { cat: '', amount: 50, per: 'month' }]);
+  assert.deepEqual([s.received, s.deducted, s.ref, s.covered.h, s.byType.essential], [1000, 350, 650, 300, 300]); assert.equal(M.salary(ms, cats.slice(1), []).received, 25); assert.equal(M.salary(ms, cats, [{ cat: '', amount: 5000, per: 'month' }]).ref, 0); });
 console.log(n, 'passed');

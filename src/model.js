@@ -24,7 +24,7 @@ export const DEFAULT_CATEGORIES = () => [
   c('transfer', 'Virements internes', 'ignore', 'own account, internal transfer, virement interne'),
 ];
 export const NONE = { id: 'none', name: 'Non classé', type: 'none', keywords: [] };
-export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, target: null, fund: 'low', saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {} } });
+export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, target: null, fund: 'low', deductions: [], saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {} } });
 
 const NOISE = new Set(('card payment purchase visa mastercard maestro contactless pos direct debit credit carte cb paiement achat prlv prelevement sepa virement vir recu emis kartenzahlung lastschrift ref reference on from to the transfer dd standing order du de par via web online ' +
   'gbr fra deu esp ita nld usa eur gbp usd chf ltd sarl sas gmbh inc limited plc ' +
@@ -76,6 +76,15 @@ export function makeCategoriser(s, pairs = new Set()) {
 export function leftToSpend(months, month) {
   const i = months.findIndex(m => m.month === month), a = months[i - 1], b = months[i];
   return a && b ? { value: a.income - a.essential - b.flexible - b.unknown - b.saved, income: a.income, essential: a.essential, used: b.flexible + b.unknown, saved: b.saved } : null;
+}
+
+// Reference salary: average salary received, minus allowances that go straight to a given expense.
+// Those expenses are taken out of the spending shares too, otherwise rent paid by an allowance would count against a salary that excludes it.
+export function salary(months, categories, deductions) {
+  const inc = categories.filter(c => c.type === 'income'), used = inc.some(c => c.id === 'salary') ? inc.filter(c => c.id === 'salary') : inc, of = m => sum(used.map(c => m.cats[c.id] || 0));
+  const received = mean(months.filter(m => m.complete).map(of)), type = new Map(categories.map(c => [c.id, c.type])), covered = {}, byType = { essential: 0, flexible: 0 }; let deducted = 0;
+  for (const d of deductions) { const v = d.per === 'year' ? d.amount / 12 : d.amount; deducted += v; if (type.get(d.cat) in byType) { covered[d.cat] = (covered[d.cat] || 0) + v; byType[type.get(d.cat)] += v; } }
+  return { received, deducted, ref: Math.max(0, received - deducted), covered, byType, of, names: used.map(c => c.name) };
 }
 
 // Safety fund: 6 months of essential spending, or 3 months of all spending. Uncategorised money counts as spending.
