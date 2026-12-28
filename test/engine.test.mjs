@@ -45,4 +45,11 @@ await ok('reference salary: average, monthly and yearly deductions, covered expe
   const cats = [{ id: 'salary', name: 'S', type: 'income' }, { id: 'o', name: 'O', type: 'income' }, { id: 'h', name: 'H', type: 'essential' }], ms = [{ complete: true, cats: { salary: 900, o: 50 } }, { complete: true, cats: { salary: 1100 } }, { complete: false, cats: { salary: 1 } }];
   const s = M.salary(ms, cats, [{ cat: 'h', amount: 200, per: 'month' }, { cat: 'h', amount: 1200, per: 'year' }, { cat: '', amount: 50, per: 'month' }]);
   assert.deepEqual([s.received, s.deducted, s.ref, s.covered.h, s.byType.essential], [1000, 350, 650, 300, 300]); assert.equal(M.salary(ms, cats.slice(1), []).received, 25); assert.equal(M.salary(ms, cats, [{ cat: '', amount: 5000, per: 'month' }]).ref, 0); });
+await ok('habits and levers against a budget', () => {
+  const y = (a, b, k) => Array.from({ length: 12 }, (_, i) => i < k ? a : b), k = (v, b) => M.habit(v, b).kind;
+  assert.equal(k(y(20000, 9000, 8), 10000), 'over'); assert.equal(k(y(90000, 1000, 2), 10000), 'spikes'); assert.equal(k(y(5000, 5000, 1), 10000), 'under'); assert.equal(k(y(10300, 10300, 1), 10000), 'ok'); assert.equal(k(y(5, 5, 1), 0), 'none');
+  assert.equal(k(y(46800, 0, 1), 4000), 'ok'); // a yearly bill spread over the year
+  const w = [9000, 9500, 10000, 11000, 12000, 12000, 13000, 13000, 14000, 14000, 15000, 15500];
+  assert.equal(M.lever(w, 11500, false).goal, 11500); assert.equal(M.lever(w, 5000, false).goal, 10750); assert.equal(M.lever(w, 5000, false).hits, 3); assert.equal(M.lever(w, 0, true).basis, 'calm'); assert.equal(M.lever(w, 0, false), null);
+  assert.equal(M.lever(y(98000, 98000, 1), 98000, true), null); assert.equal(M.lever(y(585000, 60000, 4), 36500, false), null); assert.equal(M.lever(y(60000, 0, 1), 5000, true), null); });
 console.log(n, 'passed');

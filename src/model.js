@@ -87,6 +87,21 @@ export function salary(months, categories, deductions) {
   return { received, deducted, ref: Math.max(0, received - deducted), covered, byType, of, names: used.map(c => c.name) };
 }
 
+// How one category behaves against its budget. v: spending per month. A 5% margin keeps noise out.
+export function habit(v, budget) {
+  const avg = mean(v), tol = Math.max(100, budget * .05), over = v.filter(x => x > budget + tol).length, under = v.filter(x => x < budget - tol).length, gap = avg - budget;
+  const kind = !budget ? 'none' : gap > tol ? over >= v.length / 2 ? 'over' : 'spikes' : avg < budget * .85 && gap < -tol && under >= v.length * .75 ? 'under' : 'ok';
+  return { avg, gap, over, under, kind, top: v.indexOf(Math.max(...v)) };
+}
+// A cut the user has shown to be possible: never below the level held in one month out of four, and never for lumpy spending
+// (school fees, holidays), where the average says nothing about an ordinary month.
+export function lever(v, budget, flexible) {
+  if (!v.length) return null;
+  const avg = mean(v), mid = quantile(v, .5), calm = quantile(v, .25), lumpy = avg > mid * 1.5, fixed = Math.max(...v) - Math.min(...v) < avg * .1, over = budget && avg > budget + Math.max(100, budget * .05);
+  if (lumpy || fixed || calm <= 0 || !(over || flexible)) return null;
+  const goal = over ? Math.max(budget, calm) : calm, gain = avg - goal; return gain < 500 ? null : { goal, gain, basis: over && goal === budget ? 'budget' : 'calm', hits: v.filter(x => x <= goal + 50).length };
+}
+
 // Safety fund: 6 months of essential spending, or 3 months of all spending. Uncategorised money counts as spending.
 export function fundRange(k) { const six = Math.max(0, k.essential * 6), three = Math.max(0, k.spending * 3); return { six, three, low: Math.min(six, three), high: Math.max(six, three) }; }
 

@@ -6,7 +6,7 @@ import { classify, MODELS } from './ai.js';
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const DEMO = JSON.parse($('#demo').textContent), SETTINGS_FILE = 'finance-settings.json';
-const st = { tab: 'overview', range: '12', month: null, files: [], txs: [], demo: false, q: '', cat: '', shown: 100, busy: '', dir: null, handle: null, synced: false, apiKey: '', model: MODELS[0][0], aiMsg: '' };
+const st = { tab: 'overview', range: '12', month: null, files: [], txs: [], demo: false, q: '', cat: '', shown: 100, busy: '', dir: null, handle: null, synced: false, apiKey: '', efforts: new Set(), model: MODELS[0][0], aiMsg: '' };
 let S = M.newSettings();
 
 // ---------- settings ----------
@@ -40,7 +40,7 @@ async function openFolder(handle) {
 }
 // sample budgets and a goal, so every tab of the demo has something to show
 function demoSettings() {
-  const b = { salary: 3080, housing: 980, utilities: 140, groceries: 300, transport: 80, health: 10, insurance: 40, taxfees: 35, eatingout: 180, shopping: 90, subs: 50, leisure: 40, travel: 70, cash: 20, savings: 200 };
+  const b = { salary: 3080, housing: 980, utilities: 140, groceries: 300, transport: 80, health: 10, insurance: 40, taxfees: 35, eatingout: 130, shopping: 90, subs: 50, leisure: 40, travel: 70, cash: 20, savings: 200 };
   for (const c of S.categories) if (b[c.id]) c.budget = b[c.id] * 100;
   Object.assign(S.plan, { cushion: 50000, goalName: 'Voyage au Japon', goal: 400000, goalMonths: 24, saved: 350000 });
 }
@@ -102,9 +102,11 @@ function axis(lo, hi, H, top) { const step = nice((hi - lo) / 4 / 100) * 100 || 
 const grid = (ax, w) => ax.t.map(v => `<line x1="62" x2="${w}" y1="${ax.y(v)}" y2="${ax.y(v)}" class="${v ? 'grid' : 'base'}"/><text x="54" y="${ax.y(v) + 4}" text-anchor="end">${h(money(v))}</text>`).join('');
 const bar = (x, y0, y1, w, cls) => { const up = y1 <= y0, H = Math.abs(y1 - y0), r = Math.min(4, w / 2, H), s = up ? -1 : 1; return H < .5 ? '' : `<path class="${cls}" d="M${x},${y0}V${y1 - s * r}Q${x},${y1} ${x + r},${y1}H${x + w - r}Q${x + w},${y1} ${x + w},${y1 - s * r}V${y0}Z"/>`; };
 function xLabels(ms, x, bw) { const every = Math.ceil(34 / bw); return ms.map((m, i) => i % every ? '' : `<text x="${x(i) + bw / 2}" y="ZZ" text-anchor="middle">${h(mShort(m.month))}</text>${m.month.endsWith('-01') || !i ? `<text x="${x(i) + bw / 2}" y="YY" text-anchor="middle" class="yr">${m.month.slice(0, 4)}</text>` : ''}`).join(''); }
+// spending with the money moved to savings on top, 2px apart
+const stack = (x, ax, low, high, w) => { const y0 = ax.y(0), y1 = ax.y(low), y2 = ax.y(low + high); return high <= 0 || low <= 0 || y1 - y2 < 3 ? bar(x, y0, y1, w, 's2') : `<rect x="${x}" y="${y1}" width="${w}" height="${y0 - y1}" class="s2"/>${bar(x, y1 - 2, y2, w, 's3')}`; };
 function monthChart(ms) {
-  const w = W(), H = 250, ax = axis(Math.min(0, ...ms.map(m => m.spending)), Math.max(1, ...ms.flatMap(m => [m.income, m.spending])), H, 10), bw = (w - 66) / ms.length, x = i => 66 + i * bw, b = Math.min(24, (bw * .72 - 2) / 2);
-  return `<svg viewBox="0 0 ${w} ${H + 14}" height="${H + 14}" role="img" aria-label="Revenus et dépenses par mois">${grid(ax, w)}${ms.map((m, i) => { const c = x(i) + bw / 2; return `<g class="col${st.month && st.month !== m.month ? ' dim' : ''}" data-act="month" data-v="${m.month}" tabindex="0" role="button" aria-label="${h(mName(m.month))}" data-tip="${h(`<b>${mName(m.month)}</b>${m.complete ? '' : ' (incomplet)'}<br>Revenus ${money(m.income)}<br>Dépenses ${money(m.spending)}<br>Excédent ${money(m.net)}`)}"><rect x="${x(i)}" y="0" width="${bw}" height="${H + 14}" class="hit"/>${bar(c - b - 1, ax.y(0), ax.y(m.income), b, 's1')}${bar(c + 1, ax.y(0), ax.y(m.spending), b, 's2')}</g>`; }).join('')}${xLabels(ms, x, bw).replaceAll('ZZ', H - 8).replaceAll('YY', H + 7)}</svg>`;
+  const w = W(), H = 250, ax = axis(Math.min(0, ...ms.map(m => m.spending)), Math.max(1, ...ms.flatMap(m => [m.income, m.spending + Math.max(0, m.saved)])), H, 10), bw = (w - 66) / ms.length, x = i => 66 + i * bw, b = Math.min(24, (bw * .72 - 2) / 2);
+  return `<svg viewBox="0 0 ${w} ${H + 14}" height="${H + 14}" role="img" aria-label="Revenus, dépenses et épargne par mois">${grid(ax, w)}${ms.map((m, i) => { const c = x(i) + bw / 2; return `<g class="col${st.month && st.month !== m.month ? ' dim' : ''}" data-act="month" data-v="${m.month}" tabindex="0" role="button" aria-label="${h(mName(m.month))}" data-tip="${h(`<b>${mName(m.month)}</b>${m.complete ? '' : ' (incomplet)'}<br>Revenus ${money(m.income)}<br>Dépenses ${money(m.spending)}<br>Épargne versée ${money(m.saved)}<br>Resté sur le compte ${money(m.net - m.saved)}`)}"><rect x="${x(i)}" y="0" width="${bw}" height="${H + 14}" class="hit"/>${bar(c - b - 1, ax.y(0), ax.y(m.income), b, 's1')}${stack(c + 1, ax, m.spending, m.saved, b)}</g>`; }).join('')}${xLabels(ms, x, bw).replaceAll('ZZ', H - 8).replaceAll('YY', H + 7)}</svg>`;
 }
 function netChart(ms, ref) {
   const w = W(), H = 210, v = ms.map(m => m.net), ax = axis(Math.min(0, ...v), Math.max(1, ...v), H, 10), bw = (w - 66) / ms.length, x = i => 66 + i * bw, b = Math.min(24, bw * .6);
@@ -124,7 +126,7 @@ function lineChart(id, p, label, ref) {
 }
 
 // ---------- views ----------
-const TABS = [['overview', 'Vue d’ensemble'], ['budget', 'Budget'], ['savings', 'Épargne'], ['tx', 'Transactions'], ['cats', 'Catégories'], ['files', 'Relevés']];
+const TABS = [['overview', 'Vue d’ensemble'], ['budget', 'Budget'], ['savings', 'Épargne'], ['advice', 'Conseils'], ['tx', 'Transactions'], ['cats', 'Catégories'], ['files', 'Relevés']];
 const canPick = 'showDirectoryPicker' in window;
 const touch = navigator.maxTouchPoints > 1 && !canPick; // iPad: picking files is the reliable way
 const pickers = (main = 'primary') => { const files = `<label class="btn ${touch ? main : ''}">Choisir des fichiers<input type="file" multiple accept=".csv,.pdf,.json" hidden data-in="files"></label>`; return touch ? files : `${canPick ? `<button class="${main}" data-act="folder">Choisir un dossier</button>` : `<label class="btn ${main}">Choisir un dossier<input type="file" webkitdirectory multiple hidden data-in="files"></label>`}${files}`; };
@@ -146,7 +148,7 @@ function overview() {
   const rec = M.recurring(st.txs), bp = balancePoints(ms);
   return `${issues()}<section class="hero"><div><p class="lab">${k.n ? 'Excédent mensuel moyen' : 'Pas encore de mois complet'}</p><p class="big">${money(k.avg)}</p><p class="sub">Revenus moins dépenses, avant les versements en épargne. Moyenne sur ${pl(k.n, 'mois complet')}.</p></div>
   <dl><div><dt>Revenus par mois</dt><dd>${money(k.income)}</dd></div><div><dt>Dépenses par mois</dt><dd>${money(k.spending)}</dd></div><div><dt>Part des revenus conservée</dt><dd>${k.income > 0 ? pct(k.avg / k.income) : 'n. d.'}</dd></div></dl></section>
-  <section class="card"><header><h2>Revenus et dépenses</h2><p class="legend"><i class="k1"></i>Revenus <i class="k2"></i>Dépenses</p></header><p class="hint">Sélectionnez un mois pour l’afficher dans les tableaux ci-dessous.${sel ? ' <button class="link" data-act="month" data-v="">Revenir au dernier mois complet</button>' : ''}</p>${monthChart(ms)}<details><summary>Afficher en tableau</summary><div class="scroll"><table><tr><th>Mois<th class="n">Revenus<th class="n">Dépenses<th class="n">Excédent<th class="n">Épargné</tr>${ms.map(m => `<tr><td>${h(mName(m.month))}${m.complete ? '' : ' (incomplet)'}<td class="n">${money(m.income)}<td class="n">${money(m.spending)}<td class="n">${money(m.net)}<td class="n">${money(m.saved)}</tr>`).join('')}</table></div></details></section>
+  <section class="card"><header><h2>Revenus, dépenses et épargne</h2><p class="legend"><i class="k1"></i>Revenus <i class="k2"></i>Dépenses <i class="k3"></i>Épargne versée</p></header><p class="hint">Sélectionnez un mois pour l’afficher dans les tableaux ci-dessous.${sel ? ' <button class="link" data-act="month" data-v="">Revenir au dernier mois complet</button>' : ''}</p>${monthChart(ms)}<details><summary>Afficher en tableau</summary><div class="scroll"><table><tr><th>Mois<th class="n">Revenus<th class="n">Dépenses<th class="n">Excédent<th class="n">Épargné</tr>${ms.map(m => `<tr><td>${h(mName(m.month))}${m.complete ? '' : ' (incomplet)'}<td class="n">${money(m.income)}<td class="n">${money(m.spending)}<td class="n">${money(m.net)}<td class="n">${money(m.saved)}</tr>`).join('')}</table></div></details></section>
   ${budgetTables(sel)}
   ${bp.length > 1 ? `<section class="card"><header><h2>Solde du compte</h2><p class="hint">${money(bp.at(-1).v, 2)} le ${h(dShort(bp.at(-1).d))}</p></header>${st.bal.missing.length ? `<p class="hint">Sans ${h(st.bal.missing.join(', '))} : ces fichiers n’indiquent pas de solde.</p>` : ''}${S.plan.cushion ? cushionNote(bp) : ''}${lineChart('bal', bp, 'Évolution du solde du compte', S.plan.cushion)}</section>` : ''}
   <section class="card"><header><h2>Paiements réguliers</h2><p class="hint">${rec.length ? `${money(M.sum(rec.map(r => r.last)))} par mois` : ''}</p></header>${rec.length ? `<div class="scroll"><table><tr><th>Paiement<th>Catégorie<th class="n">Dernier<th class="n">Par an<th class="pl">Évolution depuis le premier</tr>${rec.map(r => `<tr><td>${h(r.key)}<td>${h(catOf(r.cat).name)}<td class="n">${money(r.last, 2)}<td class="n">${money(r.last * 12)}<td class="pl">${Math.abs(r.last - r.first) > 1 ? `${r.last > r.first ? 'Hausse' : 'Baisse'} de ${money(Math.abs(r.last - r.first), 2)} depuis ${h(mName(r.since.slice(0, 7), { month: 'short', year: 'numeric' }))}` : 'Aucune'}</tr>`).join('')}</table></div>` : '<p>Aucun paiement mensuel repéré pour l’instant. Il en faut au moins trois.</p>'}</section>`;
@@ -181,11 +183,13 @@ function bars(v, avg, goal, top, tip) {
   const w = x => Math.max(0, Math.min(100, x / top * 100));
   return `<div class="duo" data-tip="${h(tip)}"><span class="now" style="width:${w(v)}%"></span><span class="avg" style="width:${w(avg)}%"></span>${goal ? `<i style="left:${w(goal)}%"></i>` : ''}</div>`;
 }
-// up: more is better (savings). Within one unit of currency counts as on target.
-function dot(v, goal, up) {
+// green: month and average both within the target; yellow: only the month is out; red: the average is out.
+// up: more is better (salary, savings). Within 5% counts as on target, as in the advice tab.
+function dot(v, avg, goal, up) {
   if (!goal) return '';
-  const d = v - goal, ok = up ? d > -100 : d < 100, t = Math.abs(d) < 100 ? 'Conforme à l’objectif' : `${money(Math.abs(d))} ${d > 0 ? up ? 'en plus' : 'de trop' : up ? 'manquants' : 'restants'}`;
-  return `<span class="pt ${ok ? 'ok' : 'ko'}" role="img" aria-label="${h(t)}" data-tip="${h(t)}">${ok ? '✓' : '!'}</span>`;
+  const tol = Math.max(100, goal * .05), out = x => up ? goal - x >= tol : x - goal >= tol, say = x => Math.abs(x - goal) < 100 ? 'conforme' : `${money(Math.abs(x - goal))} ${x > goal ? up ? 'en plus' : 'de trop' : up ? 'manquants' : 'de marge'}`;
+  const k = out(avg) ? 'ko' : out(v) ? 'mid' : 'ok', t = `Mois : ${say(v)}. Moyenne : ${say(avg)}.`;
+  return `<span class="pt ${k}" role="img" aria-label="${h(t)}" data-tip="${h(t)}">${{ ok: '✓', mid: '\u2013', ko: '!' }[k]}</span>`;
 }
 function budgetTables(sel) {
   const l12 = last12(), m = sel ?? l12.at(-1), k = M.capacity(l12), sal = salaryNow(), ref = sal.ref, label = h(mName(m.month, { month: 'short', year: 'numeric' }));
@@ -197,15 +201,15 @@ function budgetTables(sel) {
   const split = Object.keys(names).map(t => ({ t, v: part(m, t), avg: M.mean(l12.map(x => part(x, t))), goal: S.split[t] / 100 * ref })), top1 = Math.max(1, ...split.flatMap(x => [x.v, x.avg, x.goal]));
   const head = goal => `<tr><th>${goal === 'Objectif' ? 'Part' : 'Catégorie'}<th class="graph"><th class="n">${goal}<th class="n">${twelve()}<th class="n">${label}<th class="st"><span class="sr">État</span></tr>`;
   const key = '<p class="legend"><i class="k1"></i>' + label + ' <i class="ka"></i>' + twelve() + ' <i class="kb"></i>Objectif</p>';
-  const one = `<section class="card"><header><h2>Répartition globale</h2>${key}</header><p class="hint">${ref ? `En part du salaire net de référence, ${money(ref)} par mois.${sal.deducted ? ' Les dépenses payées par vos primes en sont exclues.' : ''}` : 'Sans salaire net de référence, seuls les montants sont affichés. Vérifiez-le dans l’onglet Budget.'}</p><div class="scroll"><table class="plan">${head('Objectif')}${split.map(x => `<tr><td>${names[x.t]}<td class="graph">${bars(x.v, x.avg, x.goal, top1, tip(names[x.t], x.v, x.avg, x.goal))}<td class="n nw"><input type="number" min="0" max="100" value="${S.split[x.t]}" data-split="${x.t}" aria-label="Objectif, ${names[x.t]}"> %${ref ? `<small>${money(x.goal)}</small>` : ''}<td class="n">${both(x.avg)}<td class="n">${both(x.v)}<td class="st">${dot(x.v, x.goal, x.t === 'saving')}</tr>`).join('')}</table></div>${sp !== 100 ? `<p class="note">Vos objectifs totalisent ${sp} %, et non 100 %.</p>` : ''}</section>`;
+  const one = `<section class="card"><header><h2>Répartition globale</h2>${key}</header><p class="hint">${ref ? `En part du salaire net de référence, ${money(ref)} par mois.${sal.deducted ? ' Les dépenses payées par vos primes en sont exclues.' : ''}` : 'Sans salaire net de référence, seuls les montants sont affichés. Vérifiez-le dans l’onglet Budget.'}</p><div class="scroll"><table class="plan">${head('Objectif')}${split.map(x => `<tr><td>${names[x.t]}<td class="graph">${bars(x.v, x.avg, x.goal, top1, tip(names[x.t], x.v, x.avg, x.goal))}<td class="n nw"><input type="number" min="0" max="100" value="${S.split[x.t]}" data-split="${x.t}" aria-label="Objectif, ${names[x.t]}"> %${ref ? `<small>${money(x.goal)}</small>` : ''}<td class="n">${both(x.avg)}<td class="n">${both(x.v)}<td class="st">${dot(x.v, x.avg, x.goal, x.t === 'saving')}</tr>`).join('')}</table></div>${sp !== 100 ? `<p class="note">Vos objectifs totalisent ${sp} %, et non 100 %.</p>` : ''}</section>`;
   // 2. the categories
   const goal = target(), of = t => S.categories.filter(c => c.type === t), mean = c => M.mean(l12.map(x => spent(x, c))), unk = M.mean(l12.map(x => x.unknown));
   const groups = ['income', 'essential', 'flexible', 'saving'].map(t => { const l = of(t).map(c => ({ c, v: spent(m, c), avg: mean(c), b: t === 'saving' ? 0 : c.budget || 0 })); return { t, l, v: M.sum(l.map(x => x.v)), avg: M.sum(l.map(x => x.avg)), b: t === 'saving' ? goal : M.sum(l.map(x => x.b)) }; }).filter(g => g.l.length);
   const top2 = Math.max(1, m.unknown, unk, ...groups.filter(g => g.t !== 'income').flatMap(g => g.l.flatMap(x => [x.v, x.avg, x.b])));
   const share = (b, cov) => !b || !ref ? '' : `<small>${pct(Math.max(0, b - cov) / ref)}${cov ? `, hors ${money(Math.min(b, cov))} de prime` : ''}</small>`;
-  const line = (g, { c, v, avg, b }) => { const only = g.t === 'saving' && g.l.length === 1, gl = only ? goal : b; return `<tr><td><button class="link plain" data-act="cat" data-v="${h(c.id)}" data-m="${m.month}">${h(c.name)}</button><td class="graph">${g.t === 'income' ? '' : bars(v, avg, gl, top2, tip(c.name, v, avg, gl))}<td class="n">${g.t === 'saving' ? '' : `<input type="number" min="0" step="10" inputmode="decimal" value="${b / 100 || ''}" placeholder="Aucun" data-budget="${h(c.id)}" aria-label="Budget, ${h(c.name)}">${g.t === 'income' ? '' : share(b, sal.covered[c.id] || 0)}`}<td class="n">${money(avg)}<td class="n">${money(v)}<td class="st">${g.t === 'saving' ? '' : dot(v, b, g.t === 'income')}</tr>`; };
+  const line = (g, { c, v, avg, b }) => { const only = g.t === 'saving' && g.l.length === 1, gl = only ? goal : b; return `<tr><td><button class="link plain" data-act="cat" data-v="${h(c.id)}" data-m="${m.month}">${h(c.name)}</button><td class="graph">${g.t === 'income' ? '' : bars(v, avg, gl, top2, tip(c.name, v, avg, gl))}<td class="n">${g.t === 'saving' ? '' : `<input type="number" min="0" step="10" inputmode="decimal" value="${b / 100 || ''}" placeholder="Aucun" data-budget="${h(c.id)}" aria-label="Budget, ${h(c.name)}">${g.t === 'income' ? '' : share(b, sal.covered[c.id] || 0)}`}<td class="n">${money(avg)}<td class="n">${money(v)}<td class="st">${g.t === 'saving' ? '' : dot(v, avg, b, g.t === 'income')}</tr>`; };
   const rest = ref - M.sum(groups.filter(g => g.t !== 'income').map(g => g.t === 'saving' ? g.b : Math.max(0, g.b - sal.byType[g.t])));
-  const second = `<section class="card"><header><h2>Budget et dépenses par catégorie</h2>${key}</header><div class="scroll"><table class="plan">${head('Budget mensuel')}${groups.map(g => `<tr class="grp"><th colspan="2">${g.t === 'income' ? 'Salaire et revenus' : M.TYPES[g.t]}<th class="n">${g.b ? money(g.b) + (g.t === 'income' ? '' : share(g.b, sal.byType[g.t] || 0)) : ''}<th class="n">${money(g.avg)}<th class="n">${money(g.v)}<th class="st">${dot(g.v, g.b, g.t === 'saving' || g.t === 'income')}</tr>${g.l.map(x => line(g, x)).join('')}`).join('')}${m.unknown > 0 || unk > 0 ? `<tr><td><button class="link plain" data-act="cat" data-v="none" data-m="${m.month}">Non classé</button><td class="graph">${bars(m.unknown, unk, 0, top2, tip('Non classé', m.unknown, unk, 0))}<td><td class="n">${money(unk)}<td class="n">${money(m.unknown)}<td></tr>` : ''}</table></div><p class="hint">La pastille compare ${h(mName(m.month))}${m.complete ? '' : ' (mois incomplet)'} au budget. L’objectif d’épargne se règle dans l’onglet Budget.${ref ? ` ${rest < 0 ? `Budgets et épargne dépassent votre salaire de référence de ${money(-rest)} par mois.` : `Il reste ${money(rest)} par mois de salaire de référence sans affectation.`}` : ''}</p>${S.categories.some(c => (c.type === 'essential' || c.type === 'flexible') && !c.budget) ? '<button data-act="fillbudget">Remplir les budgets vides avec les moyennes</button>' : ''}</section>`;
+  const second = `<section class="card"><header><h2>Budget et dépenses par catégorie</h2>${key}</header><div class="scroll"><table class="plan">${head('Budget mensuel')}${groups.map(g => `<tr class="grp"><th colspan="2">${g.t === 'income' ? 'Salaire et revenus' : M.TYPES[g.t]}<th class="n">${g.b ? money(g.b) + (g.t === 'income' ? '' : share(g.b, sal.byType[g.t] || 0)) : ''}<th class="n">${money(g.avg)}<th class="n">${money(g.v)}<th class="st">${dot(g.v, g.avg, g.b, g.t === 'saving' || g.t === 'income')}</tr>${g.l.map(x => line(g, x)).join('')}`).join('')}${m.unknown > 0 || unk > 0 ? `<tr><td><button class="link plain" data-act="cat" data-v="none" data-m="${m.month}">Non classé</button><td class="graph">${bars(m.unknown, unk, 0, top2, tip('Non classé', m.unknown, unk, 0))}<td><td class="n">${money(unk)}<td class="n">${money(m.unknown)}<td></tr>` : ''}</table></div><p class="hint">Pastille verte : ${h(mName(m.month))}${m.complete ? '' : ' (mois incomplet)'} et la moyenne respectent le budget. Jaune : seul le mois est en écart. Rouge : la moyenne est en écart. Une marge de 5 % est tolérée. L’objectif d’épargne se règle dans l’onglet Budget.${ref ? ` ${rest < 0 ? `Budgets et épargne dépassent votre salaire de référence de ${money(-rest)} par mois.` : `Il reste ${money(rest)} par mois de salaire de référence sans affectation.`}` : ''}</p>${S.categories.some(c => (c.type === 'essential' || c.type === 'flexible') && !c.budget) ? '<button data-act="fillbudget">Remplir les budgets vides avec les moyennes</button>' : ''}</section>`;
   return one + second;
 }
 function budgetOut() {
@@ -239,6 +243,55 @@ function savings() {
   <h2 class="gap">Vos objectifs</h2><div class="form"><label>Fonds de sécurité visé<select data-in="fund"><option value="low">Bas de la fourchette</option><option value="high" ${p.fund === 'high' ? 'selected' : ''}>Haut de la fourchette</option></select></label>${num('cushion', 'Solde minimum accepté', 50)}${num('saved', 'Déjà épargné', 100)}<label>Objectif<input value="${h(p.goalName)}" placeholder="Par exemple, une voiture" data-plan="goalName"></label>${num('goal', 'Montant de l’objectif', 100)}${num('goalMonths', 'Délai, en mois', 1, 600)}</div>${st.bal.at ? `<p class="hint">Solde de ${money(st.bal.at(st.txs.at(-1).date))} le ${h(dShort(st.txs.at(-1).date))}. La part dont vous n’avez pas besoin au quotidien compte aussi comme déjà épargnée.</p>` : ''}</section>
   <section class="card"><h2>Votre plan</h2><div id="plan">${planOut()}</div></section></div>`;
 }
+// ---------- advice: plain arithmetic on the user's own months, nothing leaves the page ----------
+const vals = c => last12().map(m => spent(m, c));
+function adviceData() {
+  const l = last12(), k = M.capacity(l), cs = S.categories.filter(c => c.type === 'essential' || c.type === 'flexible'), rows = cs.map(c => ({ c, b: c.budget || 0, h: M.habit(vals(c), c.budget || 0), lv: M.lever(vals(c), c.budget || 0, c.type === 'flexible') }));
+  const levers = rows.filter(x => x.lv).sort((a, b) => b.lv.gain - a.lv.gain), eff = M.sum(levers.filter(x => st.efforts.has(x.c.id)).map(x => x.lv.gain));
+  return { l, k, rows, levers, eff, possible: Math.max(0, k.cautious + eff), goal: target(), unk: M.mean(l.map(m => m.unknown)), left: k.avg - k.saved };
+}
+function advice() {
+  const a = adviceData(), { k, rows, levers, goal } = a, n = a.l.filter(m => m.complete).length;
+  if (n < 3) return '<section class="card"><p>Il faut au moins trois mois complets pour repérer des habitudes.</p></section>';
+  const by = t => rows.filter(x => x.h.kind === t).sort((x, y) => Math.abs(y.h.gap) - Math.abs(x.h.gap)), more = a.possible - k.saved, none = rows.filter(x => !x.b && x.h.avg > 500), hit = a.l.filter(m => m.saved >= goal - 100).length;
+  const tbl = (t, title, text, col) => { const l = by(t); return l.length ? `<h3>${title}</h3><p class="hint">${text}</p><div class="scroll"><table><tr><th>Catégorie<th class="n">Budget<th class="n">Moyenne<th class="n">Écart par mois<th class="n">${col}</tr>${l.map(x => `<tr><td>${h(x.c.name)}<td class="n">${money(x.b)}<td class="n">${money(x.h.avg)}<td class="n ${x.h.gap > 0 ? 'over' : 'in'}">${x.h.gap > 0 ? '+' : ''}${money(x.h.gap)}<td class="n">${t === 'spikes' ? `${h(mName(a.l[x.h.top].month, { month: 'short', year: 'numeric' }))}, ${money(vals(x.c)[x.h.top])}` : `${t === 'under' ? x.h.under : x.h.over} sur ${n}`}</tr>`).join('')}</table></div>` : ''; };
+  const gaps = tbl('over', 'Dépassement régulier', 'Le budget est dépassé au moins un mois sur deux, et en moyenne. Réduisez la dépense, ou relevez le budget s’il n’est pas réaliste.', 'Mois dépassés') + tbl('spikes', 'Dépassement ponctuel', 'Quelques gros mois expliquent l’écart. Provisionnez ces dépenses plutôt que de vous restreindre chaque mois.', 'Plus gros mois') + tbl('under', 'Budget trop large', 'La dépense reste nettement sous le budget presque tous les mois. La différence peut aller à l’épargne.', 'Mois en dessous'), fine = rows.filter(x => x.b && x.h.kind === 'ok');
+  const rises = M.recurring(st.txs).filter(x => x.last - x.first > 100 && ['essential', 'flexible'].includes(catOf(x.cat).type));
+  return `<section class="hero"><div><p class="lab">${more >= 0 ? 'Épargne supplémentaire possible' : 'Votre épargne dépasse le montant sans risque'}</p><p class="big">${money(Math.abs(more))}</p><p class="sub">${more >= 0 ? `Par mois, en plus des ${money(k.saved)} que vous épargnez déjà${a.eff ? `, dont ${money(a.eff)} grâce aux efforts cochés` : ', sans changer vos dépenses'}.` : `Vous épargnez ${money(k.saved)} par mois, mais votre excédent ${a.possible ? `ne garantit que ${money(a.possible)}` : 'ne garantit rien'} trois mois sur quatre. Cochez des efforts ci-dessous pour combler l’écart.`}</p></div>
+  <dl><div><dt>Épargné aujourd’hui</dt><dd>${money(k.saved)}</dd></div><div><dt>Possible sans risque</dt><dd>${money(a.possible)}</dd></div>${goal ? `<div><dt>Votre objectif</dt><dd>${money(goal)}</dd></div>` : ''}</dl></section>
+  ${a.unk > 1000 ? `<p class="note">${money(a.unk)} par mois ne sont pas classés. Ces conseils seront plus justes une fois ces dépenses triées. <button class="link" data-act="go" data-v="sort">Les classer</button></p>` : ''}
+  <section class="card"><h2>Où en est votre épargne ?</h2>${goal ? `<p>Objectif atteint <b>${hit} mois sur ${n}</b>. ${a.possible >= goal ? 'Il est réaliste au vu de vos dépenses' + (k.cautious < goal ? ', avec les efforts cochés.' : ' actuelles.') : `Il manque ${money(goal - a.possible)} par mois pour le tenir sans risque.`}</p>` : '<p>Fixez un objectif d’épargne dans l’onglet Budget pour le comparer à vos habitudes.</p>'}${a.left > 1000 ? `<p>En moyenne, <b>${money(a.left)} par mois restent sur votre compte</b> sans être épargnés. Un virement automatique le jour du salaire est souvent plus simple que de réduire une dépense.</p>` : a.left < -1000 ? `<p>Vous versez en moyenne ${money(-a.left)} de plus que votre excédent : le solde du compte baisse.</p>` : ''}</section>
+  <section class="card"><h2>Écarts réguliers avec le budget</h2>${gaps || '<p>Aucun écart régulier sur ces mois.</p>'}${fine.length ? `<p class="hint">Conformes au budget : ${h(fine.map(x => x.c.name).join(', '))}.</p>` : ''}${none.length ? `<p class="hint">Sans budget, donc non comparées : ${h(none.map(x => x.c.name).join(', '))}.</p>` : ''}</section>
+  <section class="card"><h2>Quels efforts pour épargner plus ?</h2>${levers.length ? `<p class="hint">Cochez ce qui vous paraît faisable, le total en haut se met à jour. Chaque niveau proposé est votre budget, ou un niveau que vous tenez déjà au moins un mois sur quatre. Les dépenses par à-coups, comme l’école ou les vacances, sont exclues.</p><div class="scroll"><table class="levers"><tr><th><span class="sr">Choisir</span><th>Catégorie<th class="n">Moyenne<th class="n">Niveau visé<th class="n">Gain par mois<th class="n">Gain par an<th class="n">Déjà tenu</tr>${levers.map(x => `<tr><td><input type="checkbox" id="e-${h(x.c.id)}" data-effort="${h(x.c.id)}" ${st.efforts.has(x.c.id) ? 'checked' : ''}><td><label for="e-${h(x.c.id)}">${h(x.c.name)}</label><td class="n">${money(x.h.avg)}<td class="n">${money(x.lv.goal)}<small>${x.lv.basis === 'budget' ? 'votre budget' : 'mois calmes'}</small><td class="n">${money(x.lv.gain)}<td class="n">${money(x.lv.gain * 12)}<td class="n">${x.lv.hits} mois sur ${n}</tr>`).join('')}</table></div>${a.eff ? '<button data-act="effbudget">Fixer ces niveaux comme budgets</button>' : ''}` : '<p>Aucune piste nette : vos dépenses sont stables, ou trop irrégulières pour en tirer un effort mensuel.</p>'}${rises.length ? `<h3>Paiements réguliers en hausse</h3><p class="hint">À renégocier ou à comparer.</p><ul>${rises.map(x => `<li>${h(x.key)} : ${money(x.first, 2)} → ${money(x.last, 2)}, soit ${money((x.last - x.first) * 12)} de plus par an</li>`).join('')}</ul>` : ''}</section>
+  <section class="card"><h2>Aller plus loin avec Claude</h2><p>Les conseils ci-dessus sont des calculs faits dans cette page. Pour une question ouverte, par exemple comment arbitrer entre deux objectifs, copiez ce bilan dans une conversation Claude.</p><p class="hint">Le bilan contient vos <b>montants moyens par catégorie</b>, arrondis à 10, votre salaire de référence, vos objectifs et l’épargne de sécurité que vous avez saisie. Il ne contient ni transactions, ni commerçants, ni soldes de compte. Vous le relisez avant de le copier.</p><button data-act="brief">Préparer le bilan pour Claude</button></section>`;
+}
+function briefText() {
+  const a = adviceData(), s = salaryNow(), n = a.l.length, r = v => money(Math.round(v / 1000) * 1000);
+  return `Voici le bilan mensuel de mes finances personnelles, en ${S.currency}, moyennes sur ${n} mois. Aide-moi à trouver comment épargner davantage.
+
+Salaire net de référence : ${r(s.ref)}
+Revenus totaux : ${r(a.k.income)}
+Dépenses essentielles : ${r(a.k.essential)}
+Dépenses non essentielles et non classées : ${r(a.k.spending - a.k.essential)}
+Épargne versée : ${r(a.k.saved)}
+Objectif d’épargne : ${a.goal ? r(a.goal) : 'aucun'}
+Excédent disponible au moins trois mois sur quatre : ${r(a.k.cautious)}
+Épargne de sécurité déjà constituée : ${r(S.plan.saved)}
+Fonds de sécurité visé : ${r(M.fundRange(a.k).low)} à ${r(M.fundRange(a.k).high)}
+${S.plan.goal ? `Projet : ${S.plan.goalName || 'sans nom'}, ${r(S.plan.goal)} en ${S.plan.goalMonths} mois\n` : ''}
+Par catégorie (type ; budget ; moyenne ; mois au-dessus du budget) :
+${a.rows.filter(x => x.b || x.h.avg > 500).map(x => `- ${x.c.name} (${M.TYPES[x.c.type]}) : ${x.b ? r(x.b) : 'sans budget'} ; ${r(x.h.avg)} ; ${x.b ? `${x.h.over} sur ${n}` : 'n. d.'}`).join('\n')}
+
+Réponds en français :
+1. Les trois actions les plus efficaces, avec le gain mensuel estimé et l’effort demandé.
+2. Les budgets à revoir, à la hausse ou à la baisse.
+3. Les risques ou hypothèses à vérifier dans ces chiffres.
+Pose-moi d’abord tes questions si une information importante manque. N’invente aucun chiffre.`;
+}
+function brief() {
+  const d = dialog(`<h2>Bilan pour Claude</h2><p>Relisez le texte, modifiez-le si besoin, puis copiez-le.</p><textarea rows="16" spellcheck="false">${h(briefText())}</textarea><div class="row"><button class="primary" data-x="copy">Copier</button><button data-x="close">Fermer</button></div>`); d.onclose = null;
+  d.onclick = async e => { const x = e.target.dataset?.x, t = $('textarea', d); if (x === 'copy') { t.select(); try { await navigator.clipboard.writeText(t.value); } catch { document.execCommand('copy'); } e.target.textContent = 'Copié'; } if (x === 'close') { d.onclick = null; d.close(); } };
+}
 const cumCard = () => { const c = cumulative(); return c.length > 1 && c.some(x => x.v) ? `<section class="card"><header><h2>Total versé en épargne</h2><p class="hint">${money(c.at(-1).v)} depuis ${h(mName(st.months[0].month))}</p></header>${lineChart('cum', c, 'Épargne cumulée')}<p class="hint">Versements moins retraits. Les gains et pertes des placements ne sont pas inclus.</p></section>` : ''; };
 const HOW = { pair: 'virement entre vos comptes', you: 'votre correction', one: 'vous, celle-ci seulement', rule: 'mot-clé', ai: 'IA' };
 function txList() {
@@ -265,8 +318,8 @@ function render() {
   $('#tabs').innerHTML = TABS.map(([k, v]) => `<button data-act="tab" data-v="${k}" ${st.tab === k ? 'aria-current="page"' : ''}>${v}</button>`).join('');
   const ys = [...new Set(st.months.map(m => m.month.slice(0, 4)))].reverse();
   $('#range').innerHTML = [['3', '3 derniers mois'], ['6', '6 derniers mois'], ['12', '12 derniers mois'], ['24', '24 derniers mois'], ...ys.map(y => ['y' + y, y]), ['all', 'Tout']].map(([k, v]) => `<option value="${k}" ${k === st.range ? 'selected' : ''}>${v}</option>`).join('');
-  $('#range').hidden = ['budget', 'cats', 'files'].includes(st.tab);
-  app.innerHTML = !st.txs.length && ['overview', 'budget', 'savings', 'tx'].includes(st.tab) ? `${issues()}<div class="card"><p>Aucune transaction utilisable pour l’instant. Ouvrez Relevés pour voir ce qui s’est passé pour chaque fichier.</p></div>` : { overview, budget: budgetView, savings, tx: txView, cats: catsView, files: filesView }[st.tab]();
+  $('#range').hidden = ['budget', 'advice', 'cats', 'files'].includes(st.tab);
+  app.innerHTML = !st.txs.length && ['overview', 'budget', 'savings', 'advice', 'tx'].includes(st.tab) ? `${issues()}<div class="card"><p>Aucune transaction utilisable pour l’instant. Ouvrez Relevés pour voir ce qui s’est passé pour chaque fichier.</p></div>` : { overview, budget: budgetView, savings, advice, tx: txView, cats: catsView, files: filesView }[st.tab]();
 }
 
 // ---------- actions ----------
@@ -338,7 +391,7 @@ const ACT = {
   addded: () => { S.plan.deductions.push({ cat: S.categories.find(c => c.type === 'essential')?.id ?? '', amount: 0, per: 'month' }); keepY(); }, delded: v => { S.plan.deductions.splice(+v, 1); keepY(); }, usesplit: () => { S.plan.target = Math.round(S.split.saving / 1e4 * salaryNow().ref) * 100; keepY(); },
   forget: v => { delete S.learned[v]; update(); }, clearone: () => { S.overrides = {}; update(); }, export: () => download(SETTINGS_FILE, JSON.stringify(S, null, 1)),
   sync: async () => { try { if (await st.handle.requestPermission({ mode: 'readwrite' }) !== 'granted') return; S.updatedAt ??= new Date().toISOString(); await writeSettings(); st.synced = true; render(); } catch (e) { toast('Impossible d’écrire dans le dossier : ' + e.message); } },
-  cols: v => columns(+v), mask: v => mask(+v), ai: runAi, askcopy: askCopy, askread: askRead,
+  cols: v => columns(+v), mask: v => mask(+v), ai: runAi, askcopy: askCopy, askread: askRead, brief, effbudget: () => { const l = adviceData().levers.filter(x => st.efforts.has(x.c.id)); for (const x of l) x.c.budget = Math.round(x.lv.goal / 100) * 100; st.efforts.clear(); keepY(); toast(`${pl(l.length, 'budget mis')} à jour.`); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act](b.dataset.v, b); });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('g[data-act],tr[data-act]')) { e.preventDefault(); ACT[e.target.dataset.act](e.target.dataset.v); } });
@@ -356,6 +409,7 @@ document.addEventListener('change', async e => {
   if (d.in === 'cat') { st.cat = t.value; $('#list').innerHTML = txList(); } if (d.in === 'month') { st.month = t.value || null; $('#list').innerHTML = txList(); }
   if (d.in === 'bmonth') { st.bmonth = t.value; render(); }
   if (d.budget) { catOf(d.budget).budget = Math.round(Math.max(0, +t.value || 0) * 100); save(); const y = scrollY; render(); scrollTo(0, y); }
+  if (d.effort) { t.checked ? st.efforts.add(d.effort) : st.efforts.delete(d.effort); const y = scrollY; render(); scrollTo(0, y); }
   if (d.bplan) { S.plan[d.bplan] = Math.round(Math.max(0, +t.value || 0) * 100); save(); const y = scrollY; render(); scrollTo(0, y); }
   if (d.in === 'targetpct') { S.plan.target = Math.round(Math.max(0, +t.value || 0) / 1e4 * salaryNow().ref) * 100; keepY(); }
   if (d.ded) { S.plan.deductions[d.ded][d.f] = d.f === 'amount' ? Math.round(Math.max(0, +t.value || 0) * 100) : t.value; keepY(); }
