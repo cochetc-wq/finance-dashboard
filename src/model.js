@@ -43,7 +43,7 @@ const KNOWN = [
 // the user's category for a default one: same id, else a name that means the same
 export const sameCategory = (id, categories) => categories.find(x => x.id === id)?.id ?? categories.find(x => AKA[id]?.test(norm(x.name)))?.id;
 export const NONE = { id: 'none', name: 'Non classé', type: 'none', keywords: [] };
-export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, exceptional: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, target: null, fund: 'low', deductions: [], saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {}, bills: [], reserve: 0, skipBills: {} } });
+export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, exceptional: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, target: null, fund: 'low', deductions: [], saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {}, bills: [], reserve: 0, skipBills: {}, newSalary: null, extra: 0 }, wealth: { account: true, items: [], values: {} } });
 
 const NOISE = new Set(('card payment purchase visa mastercard maestro contactless pos direct debit credit carte cb paiement achat prlv prelevement sepa virement vir recu emis kartenzahlung lastschrift ref reference on from to the transfer dd standing order du de par via web online ' +
   'gbr fra deu esp ita nld usa eur gbp usd chf ltd sarl sas gmbh inc limited plc ' +
@@ -104,6 +104,7 @@ export function combine(here, file) {
   }
   for (const k of ['ai', 'learned', 'overrides']) for (const [a, b] of Object.entries(here[k])) if (to.has(b)) out[k][a] = to.get(b);
   for (const k of ['csvMaps', 'included', 'accounts', 'exceptional']) out[k] = { ...out[k], ...here[k] };
+  if (!out.wealth?.items?.length && here.wealth) out.wealth = structuredClone(here.wealth);
   const empty = v => !v || typeof v === 'object' && !Object.keys(v).length;
   for (const [k, v] of Object.entries(here.plan)) if (empty(out.plan[k]) && !empty(v)) out.plan[k] = k === 'deductions' ? v.map(d => ({ ...d, cat: to.get(d.cat) ?? '' })) : k === 'cuts' ? Object.fromEntries(Object.entries(v).filter(([c]) => to.has(c)).map(([c, x]) => [to.get(c), x])) : v;
   return out;
@@ -126,6 +127,33 @@ export function salary(months, categories, deductions) {
   const received = mean(months.filter(m => m.complete).map(of)), type = new Map(categories.map(c => [c.id, c.type])), covered = {}, byType = { essential: 0, flexible: 0 }; let deducted = 0;
   for (const d of deductions) { const v = d.per === 'year' ? d.amount / 12 : d.amount; deducted += v; if (type.get(d.cat) in byType) { covered[d.cat] = (covered[d.cat] || 0) + v; byType[type.get(d.cat)] += v; } }
   return { received, deducted, ref: Math.max(0, received - deducted), covered, byType, of, names: used.map(c => c.name) };
+}
+
+// What a month looks like without the allowances. d.keep: this allowance stays. d.after: monthly cost of the expense afterwards, the same as today when unset.
+// newSalary replaces the reference salary, extra is a monthly cost the employer pays directly today, so it is in no statement.
+export function withoutAllowances(k, ref, deductions, categories, newSalary = null, extra = 0) {
+  const type = new Map(categories.map(c => [c.id, c.type])), per = d => d.per === 'year' ? d.amount / 12 : d.amount; let lost = 0, delta = extra, essential = extra;
+  for (const d of deductions) if (!d.keep) { const a = per(d), x = (d.after ?? a) - a; lost += a; delta += x; if (type.get(d.cat) === 'essential') essential += x; }
+  const income = Math.max(0, k.income - lost + (newSalary == null ? 0 : newSalary - ref)), spending = Math.max(0, k.spending + delta);
+  return { lost, income, spending, essential: Math.max(0, k.essential + essential), net: income - spending, share: k.income > 0 ? lost / k.income : 0 };
+}
+
+// ---------- what you own ----------
+export const WEALTH = { cash: 'Épargne disponible', invest: 'Placements', locked: 'Retraite et épargne bloquée', property: 'Immobilier et biens', debt: 'Dettes' };
+// Value of an item at the end of a month: the last one typed in, up to that month.
+export function valueAt(w, id, month) { const v = w.values[id] ?? {}, from = Object.keys(v).filter(m => m <= month).sort().at(-1); return from ? { v: v[from], from } : null; }
+export function wealthAt(w, month, account = null) {
+  const by = { cash: 0, invest: 0, locked: 0, property: 0, debt: 0 }; let n = 0;
+  for (const i of w.items) { const x = valueAt(w, i.id, month); if (x) { by[i.kind] += x.v; n++; } }
+  if (account != null) n++; const assets = by.cash + by.invest + by.locked + by.property + (account ?? 0);
+  return { by, account, assets, debt: by.debt, net: assets - by.debt, ready: by.cash + (account ?? 0), n };
+}
+export const wealthMonths = w => [...new Set(w.items.flatMap(i => Object.keys(w.values[i.id] ?? {})))].sort();
+// Change between two months for the items known at both, so that adding an account is not taken for a gain.
+export function wealthChange(w, a, b) {
+  const r = { net: 0, saved: 0, n: 0 };
+  for (const i of w.items) { const x = valueAt(w, i.id, a), y = valueAt(w, i.id, b); if (!x || !y) continue; const d = y.v - x.v; r.n++; r.net += i.kind === 'debt' ? -d : d; if (['cash', 'invest', 'locked'].includes(i.kind)) r.saved += d; }
+  return r;
 }
 
 // How one category behaves against its budget. v: spending per month. A 5% margin keeps noise out.
