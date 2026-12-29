@@ -23,6 +23,25 @@ export const DEFAULT_CATEGORIES = () => [
   c('savings', 'Épargne et placements', 'saving', 'savings, premium bonds, ns&i, nsandi, livret, epargne, sparkonto, tagesgeld, brokerage, investment, trade republic, isa'),
   c('transfer', 'Virements internes', 'ignore', 'own account, internal transfer, virement interne'),
 ];
+// Well-known chains, tried last. Each group names the default category it belongs to; aka finds the closest one when the user has their own list.
+const AKA = { salary: /^(salaire|revenus?|paie)/, housing: /^(logement|loyer|habitation)/, utilities: /^(factures?|charges|energie)/, groceries: /^(courses|alimentation|supermarche|epicerie)/, transport: /^(transports?|voiture|auto)/, health: /^(sante|medical)/, insurance: /^assurances?/, taxfees: /^(impots?|taxes|frais banc)/, eatingout: /^(restaurants?|restos?|sorties)/, shopping: /^(achats?|shopping)/, subs: /^abonnements?/, leisure: /^(loisirs?|divertissements?)/, travel: /^(voyages?|vacances)/, cash: /^(retraits?|especes)/, savings: /^(epargne|investissements?|placements?)/, transfer: /^virements? internes?/, clothes: /^(vetements?|habits|mode)/, home: /^(maison|bricolage|jardin|ameublement)/ };
+const KNOWN = [
+  ['groceries', 'asda, morrisons, co-op, coop, co-operative, sainsburys, marks&spencer, marks & spencer, marks spencer, m&s, spar, iceland, ocado, farmfoods, budgens, londis, costco, nisa'],
+  ['utilities', 'ee limited, ee ltd, o2, giffgaff, sky digital, sky uk, bt group, plusnet, talktalk, virgin media, tv licence, octopus energy, ovo energy, british gas, eon next, scottish power, scottishpower, thames water, wessex water, anglian water, yorkshire water, severn trent, united utilities'],
+  ['transport', 'paybyphone, ringgo, justpark, just park, parkingeye, ncp, trainline, gwr, lner, tfl, bp, texaco, pod point, gridserve, instavolt, national express, halfords, kwik fit, dvla'],
+  ['health', 'boots, superdrug, specsavers, vision express, bupa, holland & barrett'],
+  ['insurance', 'aviva, admiral, direct line, churchill, hastings direct, legal & general, vitality'],
+  ['taxfees', 'hmrc, non-sterling transaction fee, non sterling transaction fee'],
+  ['eatingout', "costa, pret, greggs, nandos, nando's, mcdonalds, kfc, wagamama, pizzaexpress, dominos, domino's, just eat, wetherspoon, caffe nero, five guys, burger king, tea room, tea rooms, tearoom"],
+  ['clothes', 'primark, asos, uniqlo, tk maxx, tkmaxx, matalan, new look, river island, clarks, deichmann, sports direct, jd sports, go outdoors, mountain warehouse, next retail, next directory', 'shopping'],
+  ['home', 'b&q, b & q, wickes, screwfix, toolstation, dunelm, homebase, the range, robert dyas, bensons for beds', 'shopping'],
+  ['shopping', 'argos, john lewis, etsy, currys, wh smith, whsmith, waterstones, smyths'],
+  ['leisure', 'national trust, nationaltrust, english heritage, odeon, vue cinema, cineworld, everyman, ticketmaster, eventbrite'],
+  ['subs', 'netflix, spotify, disney plus, puregym, audible', 'leisure'],
+  ['travel', 'premier inn, travelodge, holiday inn, mercure, british airways, jet2, tui, easyjet, ryanair, booking.com, airbnb, condor ferries, brittany ferries, dfds, eurotunnel, le shuttle, eurostar'],
+];
+// the user's category for a default one: same id, else a name that means the same
+export const sameCategory = (id, categories) => categories.find(x => x.id === id)?.id ?? categories.find(x => AKA[id]?.test(norm(x.name)))?.id;
 export const NONE = { id: 'none', name: 'Non classé', type: 'none', keywords: [] };
 export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, exceptional: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, target: null, fund: 'low', deductions: [], saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {}, bills: [], reserve: 0, skipBills: {} } });
 
@@ -48,6 +67,7 @@ const COMMON = new Set('the royal old new city hotel cafe bar shop store stores 
 export function makeCategoriser(s, pairs = new Set()) {
   const cats = new Map(s.categories.map(x => [x.id, x])), ignore = s.categories.find(x => x.type === 'ignore')?.id;
   const rules = s.categories.flatMap(x => x.keywords.map(k => norm(k)).filter(Boolean).map(k => ({ id: x.id, type: x.type, len: k.length, re: new RegExp(`(^|[^a-z0-9])${esc(k)}(?=$|[^a-z0-9])`) }))).sort((a, b) => b.len - a.len);
+  const chains = KNOWN.flatMap(([id, words, other]) => { const to = sameCategory(id, s.categories) ?? (other && sameCategory(other, s.categories)); return to ? words.split(', ').map(k => ({ id: to, len: k.length, re: new RegExp(`(^|[^a-z0-9])${esc(k)}(?=$|[^a-z0-9])`) })) : []; }).sort((a, b) => b.len - a.len);
   const two = new Map(), one = new Map(), known = Object.entries(s.learned).filter(([, v]) => cats.has(v));
   const vote = (m, k, v) => { const x = m.get(k) ?? m.set(k, { v, n: 0, clash: false }).get(k); x.n++; if (x.v !== v) x.clash = true; };
   for (const [k, v] of known) { const sign = k[0] === '+' ? '+' : '', w = k.slice(sign.length).split(' '); if (w[1]) vote(two, sign + w[0] + ' ' + w[1], v); if (w[0].length > 3 && !COMMON.has(w[0])) vote(one, sign + w[0], v); }
@@ -65,10 +85,28 @@ export function makeCategoriser(s, pairs = new Set()) {
     else if (into && key !== 'unknown' && cats.has(cat = s.learned[key])) how = 'you'; // a refund follows the purchase
     else if (cat = rules.find(x => (into || x.type !== 'income') && x.re.test(d))?.id) how = 'rule';
     else if (key !== 'unknown' && cats.has(cat = s.ai[(into ? '+' : '') + key])) how = 'ai';
+    else if (cat = chains.find(x => x.re.test(d))?.id) how = 'known';
     else { cat = 'none'; how = null; }
     const r = { cat, how, key }; memo.set(mk, r); return r;
   };
   return t => cats.has(s.overrides[t.id]) ? { cat: s.overrides[t.id], how: 'one', key: merchantKey(t.desc) } : pairs.has(t.id) && ignore ? { cat: ignore, how: 'pair', key: merchantKey(t.desc) } : byMerchant(t);
+}
+
+// Settings from a file meet corrections already made here with another list of categories: the file's list is kept,
+// corrections made here win, and a category used here with no equivalent is added.
+export const sameList = (a, b) => b.categories.filter(x => a.categories.some(y => y.id === x.id)).length >= b.categories.length / 2;
+export function combine(here, file) {
+  const out = structuredClone(file), to = new Map(), used = new Set([...Object.values(here.learned), ...Object.values(here.overrides), ...Object.values(here.ai), ...here.categories.filter(c => c.budget).map(c => c.id), ...here.plan.deductions.map(d => d.cat)]);
+  for (const c of here.categories) {
+    let id = out.categories.find(x => norm(x.name) === norm(c.name))?.id ?? sameCategory(c.id, out.categories);
+    if (!id && used.has(c.id)) { out.categories.push({ ...c }); id = c.id; }
+    if (id) { to.set(c.id, id); if (c.budget) out.categories.find(x => x.id === id).budget ||= c.budget; }
+  }
+  for (const k of ['ai', 'learned', 'overrides']) for (const [a, b] of Object.entries(here[k])) if (to.has(b)) out[k][a] = to.get(b);
+  for (const k of ['csvMaps', 'included', 'accounts', 'exceptional']) out[k] = { ...out[k], ...here[k] };
+  const empty = v => !v || typeof v === 'object' && !Object.keys(v).length;
+  for (const [k, v] of Object.entries(here.plan)) if (empty(out.plan[k]) && !empty(v)) out.plan[k] = k === 'deductions' ? v.map(d => ({ ...d, cat: to.get(d.cat) ?? '' })) : k === 'cuts' ? Object.fromEntries(Object.entries(v).filter(([c]) => to.has(c)).map(([c, x]) => [to.get(c), x])) : v;
+  return out;
 }
 
 // "Reste a vivre": last month's income, minus last month's essentials, minus what has already gone
