@@ -52,4 +52,25 @@ await ok('habits and levers against a budget', () => {
   const w = [9000, 9500, 10000, 11000, 12000, 12000, 13000, 13000, 14000, 14000, 15000, 15500];
   assert.equal(M.lever(w, 11500, false).goal, 11500); assert.equal(M.lever(w, 5000, false).goal, 10750); assert.equal(M.lever(w, 5000, false).hits, 3); assert.equal(M.lever(w, 0, true).basis, 'calm'); assert.equal(M.lever(w, 0, false), null);
   assert.equal(M.lever(y(98000, 98000, 1), 98000, true), null); assert.equal(M.lever(y(585000, 60000, 4), 36500, false), null); assert.equal(M.lever(y(60000, 0, 1), 5000, true), null); });
+await ok('exceptional transactions leave the averages, not the real month', () => {
+  const by = { f: { type: 'flexible' }, e: { type: 'essential' }, s: { type: 'income' } }, tx = [{ date: '2025-01-01', cents: 100000, cat: 's' }, { date: '2025-01-10', cents: -5000, cat: 'f' }, { date: '2025-01-12', cents: -70000, cat: 'f', odd: true }, { date: '2025-01-31', cents: -20000, cat: 'e', due: 'x' }], [m] = M.byMonth(tx, id => by[id]);
+  assert.deepEqual([m.spending, m.net, m.usual.spending, m.usual.net, m.usual.planned, m.usual.cats.f, m.usual.complete], [95000, 5000, 25000, 75000, 20000, -5000, true]);
+  const z = { unknown: 0, flexible: 0, saved: 0 }; assert.equal(M.leftToSpend([{ ...z, month: '1', income: 1000, essential: 900, usual: { essential: 400 } }, { ...z, month: '2', income: 0, essential: 350, usual: { essential: 50 } }], '2').value, 300); });
+await ok('a provision evens out planned months in the safe amount', () => {
+  const ms = Array.from({ length: 12 }, (_, i) => ({ complete: true, net: i % 4 ? 100000 : -20000, planned: i % 4 ? 0 : 120000, essential: 0, spending: 0, income: 0, saved: 0 }));
+  assert.equal(M.capacity(ms).cautious, 70000); assert.equal(M.capacity(ms, 30000).cautious, 70000); assert.equal(M.capacity(ms, 30000).avg, 70000);
+  const one = ms.map((m, i) => ({ ...m, net: i ? 100000 : -20000, planned: i ? 0 : 120000 })); assert.equal(M.capacity(one).cautious, 90000);
+  const four = ms.map((m, i) => ({ ...m, net: i % 3 ? 100000 : -20000, planned: i % 3 ? 0 : 120000 })); assert.equal(M.capacity(four).cautious, -20000); assert.equal(M.capacity(four, 40000).cautious, 60000); });
+await ok('irregular payments: school terms, yearly bills, not rent or groceries', () => {
+  const by = { e: { type: 'essential' }, f: { type: 'flexible' }, v: { type: 'saving' } }, tx = []; let id = 0; const add = (date, c, key, cat = 'e') => tx.push({ id: ++id, date, cents: -c, key, desc: key, cat });
+  for (let y = 2024; y < 2026; y++) for (let m = 1; m <= 12; m++) { const d = `${y}-${String(m).padStart(2, '0')}-`; add(d + '02', 90000, 'rent'); add(d + '09', 25000, 'market'); add(d + '15', 50000, 'isa', 'v'); if ([1, 4, 9].includes(m)) { add(d + '05', 100000, 'school'); add(d + '06', 80000, 'school'); } if (m === 3) add(d + '17', 46800, 'insurer'); }
+  add('2025-12-20', 60000, 'sofa', 'f'); add('2024-12-05', 38000, 'tax'); add('2025-11-28', 39000, 'tax'); tx.sort((a, b) => a.date < b.date ? -1 : 1);
+  const r = M.irregular(tx, c => by[c], 10000), get = k => r.find(x => x.key === k); assert.deepEqual(r.map(x => x.key).sort(), ['insurer', 'school', 'sofa', 'tax']);
+  assert.deepEqual([get('school').amount, get('school').months, get('school').before], [180000, [1, 4, 9], true]); assert.deepEqual([get('tax').months, get('tax').before], [[11], true]); assert.equal(get('sofa').before, false);
+  const p = M.billPayments(tx, [{ id: 'b', key: 'school', amount: 180000, months: [1, 4, 9] }]); assert.equal(p.size, 12); });
+await ok('money set aside always covers the next bill, at the lowest steady rate', () => {
+  const b = [{ amount: 120000, months: [1, 4, 9] }, { amount: 46800, months: [3] }, { amount: 38900, months: [10] }];
+  for (let m = 1; m <= 12; m++) for (const res of [0, 50000, 900000]) { const r = M.setAside(b, `2026-${String(m).padStart(2, '0')}`, res); assert(r.rows.every(x => x.left >= 0 && x.pay >= r.steady), m + ' ' + res); }
+  const r = M.setAside([{ amount: 120000, months: [3] }], '2026-01'); assert.deepEqual([r.steady, r.first, r.until, r.rows[3].pay], [10000, 40000, '2026-03', 10000]);
+  assert.equal(M.setAside([{ amount: 120000, months: [1] }], '2026-01', 0, () => true).first, 10000); assert.equal(M.setAside([], '2026-01').first, 0); });
 console.log(n, 'passed');

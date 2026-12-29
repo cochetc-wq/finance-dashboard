@@ -24,7 +24,7 @@ export const DEFAULT_CATEGORIES = () => [
   c('transfer', 'Virements internes', 'ignore', 'own account, internal transfer, virement interne'),
 ];
 export const NONE = { id: 'none', name: 'Non classé', type: 'none', keywords: [] };
-export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, target: null, fund: 'low', deductions: [], saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {} } });
+export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, exceptional: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, target: null, fund: 'low', deductions: [], saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {}, bills: [], reserve: 0, skipBills: {} } });
 
 const NOISE = new Set(('card payment purchase visa mastercard maestro contactless pos direct debit credit carte cb paiement achat prlv prelevement sepa virement vir recu emis kartenzahlung lastschrift ref reference on from to the transfer dd standing order du de par via web online ' +
   'gbr fra deu esp ita nld usa eur gbp usd chf ltd sarl sas gmbh inc limited plc ' +
@@ -75,7 +75,10 @@ export function makeCategoriser(s, pairs = new Set()) {
 // on flexible spending and saving this month.
 export function leftToSpend(months, month) {
   const i = months.findIndex(m => m.month === month), a = months[i - 1], b = months[i];
-  return a && b ? { value: a.income - a.essential - b.flexible - b.unknown - b.saved, income: a.income, essential: a.essential, used: b.flexible + b.unknown, saved: b.saved } : null;
+  if (!a || !b) return null;
+  // an exceptional essential cost of last month is not expected again, one paid this month is really gone
+  const essential = (a.usual ?? a).essential, once = b.essential - (b.usual ?? b).essential, used = b.flexible + b.unknown + once;
+  return { value: a.income - essential - used - b.saved, income: a.income, essential, used, once, saved: b.saved };
 }
 
 // Reference salary: average salary received, minus allowances that go straight to a given expense.
@@ -111,26 +114,64 @@ export const quantile = (a, q) => { if (!a.length) return 0; const s = [...a].so
 export const nextMonth = m => { const [y, n] = m.split('-').map(Number); return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`; };
 export const monthsBetween = (a, b) => { const r = []; for (let m = a; m <= b && r.length < 1200; m = nextMonth(m)) r.push(m); return r; };
 
+// Each month holds what really happened. m.usual is the same month without the transactions marked exceptional, for averages and budgets.
+// planned: the part of the usual spending that belongs to a yearly expense the user has listed.
 export function byMonth(txs, catOf) {
   if (!txs.length) return [];
-  const lo = txs[0].date, hi = txs.at(-1).date;
-  const map = new Map(monthsBetween(lo.slice(0, 7), hi.slice(0, 7)).map(m => [m, { month: m, income: 0, spending: 0, essential: 0, flexible: 0, unknown: 0, saved: 0, cats: {}, n: 0 }]));
-  for (const t of txs) {
-    const m = map.get(t.date.slice(0, 7)), k = catOf(t.cat); m.n++;
-    m.cats[t.cat] = (m.cats[t.cat] || 0) + t.cents;
+  const lo = txs[0].date, hi = txs.at(-1).date, blank = m => ({ month: m, income: 0, spending: 0, essential: 0, flexible: 0, unknown: 0, saved: 0, planned: 0, cats: {}, n: 0 });
+  const map = new Map(monthsBetween(lo.slice(0, 7), hi.slice(0, 7)).map(m => [m, { ...blank(m), usual: blank(m) }]));
+  const add = (m, t, k) => {
+    m.n++; m.cats[t.cat] = (m.cats[t.cat] || 0) + t.cents;
     if (k.type === 'income' || (k.type === 'none' && t.cents > 0)) m.income += t.cents;
     else if (k.type === 'saving') m.saved -= t.cents;
-    else if (k.type !== 'ignore') { m.spending -= t.cents; m[k.type === 'none' ? 'unknown' : k.type] -= t.cents; }
-  }
+    else if (k.type !== 'ignore') { m.spending -= t.cents; m[k.type === 'none' ? 'unknown' : k.type] -= t.cents; if (t.due) m.planned -= t.cents; }
+  };
+  for (const t of txs) { const m = map.get(t.date.slice(0, 7)), k = catOf(t.cat); add(m, t, k); if (!t.odd) add(m.usual, t, k); }
   const r = [...map.values()], lastDay = new Date(Date.UTC(+hi.slice(0, 4), +hi.slice(5, 7), 0)).getUTCDate();
   for (const m of r) { m.net = m.income - m.spending; m.complete = m.n > 0; }
   if (+lo.slice(8) > 5) r[0].complete = false;
   if (+hi.slice(8) < lastDay - 4) r.at(-1).complete = false;
+  for (const m of r) { m.usual.net = m.usual.income - m.usual.spending; m.usual.complete = m.complete; }
   return r;
 }
-export function capacity(months) {
-  const m = months.filter(x => x.complete), net = m.map(x => x.net), avg = mean(net);
-  return { n: m.length, avg, cautious: Math.min(quantile(net, .25), avg), low: net.length ? Math.min(...net) : 0, essential: mean(m.map(x => x.essential)), spending: mean(m.map(x => x.spending)), income: mean(m.map(x => x.income)), saved: mean(m.map(x => x.saved)), short: net.filter(x => x < 0).length };
+// provision: what the listed yearly expenses cost per month. The months they fell in are evened out, then every month pays its share.
+export function capacity(months, provision = 0) {
+  const m = months.filter(x => x.complete), net = m.map(x => x.net), avg = mean(net), even = net.map((v, i) => v + (provision ? m[i].planned || 0 : 0) - provision);
+  return { n: m.length, avg, cautious: Math.min(quantile(even, .25), mean(even)), low: net.length ? Math.min(...net) : 0, essential: mean(m.map(x => x.essential)), spending: mean(m.map(x => x.spending)), income: mean(m.map(x => x.income)), saved: mean(m.map(x => x.saved)), short: net.filter(x => x < 0).length };
+}
+
+// ---------- expenses that do not come every month ----------
+// A bill: { id, name, key, amount, months }. It costs `amount` in each of its calendar months (1 to 12), every year. key links it to a merchant.
+const keyMonths = (txs, keep) => { const g = new Map(); for (const t of txs) if (t.cents < 0 && t.key && t.key !== 'unknown' && keep(t)) { const k = g.get(t.key) ?? g.set(t.key, new Map()).get(t.key), m = t.date.slice(0, 7), x = k.get(m) ?? k.set(m, { month: m, sum: 0, ids: [], cat: t.cat }).get(m); x.sum -= t.cents; x.ids.push(t.id); x.cat = t.cat; } return g; };
+export function billPayments(txs, bills) {
+  const g = keyMonths(txs, t => !t.odd), r = new Map();
+  for (const b of bills) if (b.key) for (const x of g.get(b.key)?.values() ?? []) if (x.sum >= b.amount / 2) x.ids.forEach(id => r.set(id, b.id));
+  return r;
+}
+export const yearly = bills => sum(bills.map(b => b.amount * b.months.length));
+// Large payments of the last 12 months to merchants paid in few months only: school terms, insurance, holidays, taxes.
+export function irregular(txs, catOf, min) {
+  if (!txs.length) return [];
+  const end = txs.at(-1).date.slice(0, 7), from = `${end.slice(0, 4) - 1}${end.slice(4)}`, monthly = new Set(recurring(txs).map(x => x.key)), idx = m => m.slice(0, 4) * 12 + +m.slice(5), out = [];
+  for (const [key, months] of keyMonths(txs, t => !t.odd && ['essential', 'flexible'].includes(catOf(t.cat).type))) {
+    const all = [...months.values()], year = all.filter(x => x.month > from); let big = year.filter(x => x.sum >= min);
+    if (!big.length || monthly.has(key) || big.length > 4 || year.length > 6) continue;
+    if (big.length === 2 && idx(big[1].month) - idx(big[0].month) >= 11) big = big.slice(1); // one yearly payment, a little early this time
+    const before = all.filter(x => x.month <= from && x.sum >= min && big.some(y => Math.abs(idx(y.month) - idx(x.month) - 12) <= 1)).length > 0;
+    out.push({ key, cat: big.at(-1).cat, amount: Math.round(mean(big.map(x => x.sum))), months: big.map(x => +x.month.slice(5)).sort((a, b) => a - b), seen: big.map(x => x.month), before, ids: big.flatMap(x => x.ids) });
+  }
+  return out.sort((a, b) => b.amount * b.months.length - a.amount * a.months.length);
+}
+// What to put aside each month so that every bill is covered on time, starting from what is already set aside.
+// Never less than the yearly cost divided by 12; more at the start when a large bill is close.
+export function setAside(bills, from, reserve = 0, paid = () => false, n = 12) {
+  const months = []; for (let m = from; months.length < 2 * n; m = nextMonth(m)) months.push({ month: m, items: bills.filter(b => b.months.includes(+m.slice(5)) && !(m === from && paid(b))) });
+  const steady = yearly(bills) / 12, due = months.map(x => sum(x.items.map(b => b.amount))); let left = reserve;
+  const rows = months.slice(0, n).map((x, i) => {
+    let need = steady, cum = 0; for (let k = 0; k < n; k++) { cum += due[i + k]; need = Math.max(need, (cum - left) / (k + 1)); }
+    const pay = Math.max(0, Math.ceil(need / 100 - 1e-9) * 100); left += pay - due[i]; return { ...x, due: due[i], pay, left };
+  });
+  return { rows, steady, first: rows[0].pay, until: rows.findLast((x, i) => rows.slice(0, i + 1).every(y => y.pay >= rows[0].pay - 100)).month };
 }
 export function recurring(txs) {
   const g = {}, end = txs.at(-1)?.date; for (const t of txs) if (t.cents < 0) (g[t.key] ??= []).push(t);
