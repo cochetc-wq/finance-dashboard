@@ -43,7 +43,7 @@ const KNOWN = [
 // the user's category for a default one: same id, else a name that means the same
 export const sameCategory = (id, categories) => categories.find(x => x.id === id)?.id ?? categories.find(x => AKA[id]?.test(norm(x.name)))?.id;
 export const NONE = { id: 'none', name: 'Non classé', type: 'none', keywords: [] };
-export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, exceptional: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, target: null, fund: 'low', deductions: [], saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {}, bills: [], reserve: 0, skipBills: {}, newSalary: null, extra: 0 }, wealth: { account: true, items: [], values: {} } });
+export const newSettings = () => ({ version: 2, updatedAt: null, currency: 'GBP', categories: DEFAULT_CATEGORIES(), learned: {}, overrides: {}, ai: {}, csvMaps: {}, included: {}, accounts: {}, exceptional: {}, split: { saving: 20, essential: 50, flexible: 30 }, plan: { cushion: 0, target: null, fund: 'low', deductions: [], saved: 0, goalName: '', goal: 0, goalMonths: 24, cuts: {}, bills: [], reserve: 0, skipBills: {}, newSalary: null, extra: 0 }, wealth: { account: true, items: [], values: {} }, goals: [], rates: {} });
 
 const NOISE = new Set(('card payment purchase visa mastercard maestro contactless pos direct debit credit carte cb paiement achat prlv prelevement sepa virement vir recu emis kartenzahlung lastschrift ref reference on from to the transfer dd standing order du de par via web online ' +
   'gbr fra deu esp ita nld usa eur gbp usd chf ltd sarl sas gmbh inc limited plc ' +
@@ -105,6 +105,7 @@ export function combine(here, file) {
   for (const k of ['ai', 'learned', 'overrides']) for (const [a, b] of Object.entries(here[k])) if (to.has(b)) out[k][a] = to.get(b);
   for (const k of ['csvMaps', 'included', 'accounts', 'exceptional']) out[k] = { ...out[k], ...here[k] };
   if (!out.wealth?.items?.length && here.wealth) out.wealth = structuredClone(here.wealth);
+  const mine = here.goals ?? [], ids = new Set(mine.map(g => g.id)); out.goals = [...mine, ...(out.goals ?? []).filter(g => !ids.has(g.id))]; out.rates = { ...out.rates, ...here.rates };
   const empty = v => !v || typeof v === 'object' && !Object.keys(v).length;
   for (const [k, v] of Object.entries(here.plan)) if (empty(out.plan[k]) && !empty(v)) out.plan[k] = k === 'deductions' ? v.map(d => ({ ...d, cat: to.get(d.cat) ?? '' })) : k === 'cuts' ? Object.fromEntries(Object.entries(v).filter(([c]) => to.has(c)).map(([c, x]) => [to.get(c), x])) : v;
   return out;
@@ -154,6 +155,31 @@ export function wealthChange(w, a, b) {
   const r = { net: 0, saved: 0, n: 0 };
   for (const i of w.items) { const x = valueAt(w, i.id, a), y = valueAt(w, i.id, b); if (!x || !y) continue; const d = y.v - x.v; r.n++; r.net += i.kind === 'debt' ? -d : d; if (['cash', 'invest', 'locked'].includes(i.kind)) r.saved += d; }
   return r;
+}
+
+// ---------- savings goals ----------
+export const addMonths = (m, n) => { const t = +m.slice(0, 4) * 12 + +m.slice(5) - 1 + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; };
+export const monthsUntil = (a, b) => (b.slice(0, 4) - a.slice(0, 4)) * 12 + (b.slice(5) - a.slice(5));
+// What must be paid in each month to go from `have` to `target` in n months, r being the monthly return.
+export function needed(target, have, n, r = 0) {
+  n = Math.max(1, n); const grow = (1 + r) ** n, miss = target - have * grow;
+  return miss <= 0 ? 0 : r ? miss * r / (grow - 1) : miss / n;
+}
+// Months go by one at a time. The monthly savings go to the goals in their order, each taking what it needs to be on time and
+// no more, so a goal that is complete frees its share for the next ones. A late goal takes all that is left to it.
+// goals: { id, target, have, by, flat }. flat: earns nothing. Returns per id: need and pay for the first month, done, and what is there at the date.
+export function forecast(goals, monthly, start, rate = 0, max = 600) {
+  const out = {}, l = goals.map(g => ({ ...g, bal: g.have, r: g.flat ? 0 : (1 + rate / 100) ** (1 / 12) - 1 }));
+  for (const g of l) out[g.id] = { need: g.have >= g.target ? 0 : needed(g.target, g.have, monthsUntil(start, g.by), g.r), pay: 0, done: g.have >= g.target ? start : null, at: g.have };
+  for (let i = 1; i <= max && l.some(g => !out[g.id].done || monthsUntil(start, g.by) >= i); i++) {
+    const month = addMonths(start, i); let left = Math.max(0, monthly);
+    for (const g of l) {
+      const o = out[g.id];
+      if (!o.done) { const n = monthsUntil(addMonths(start, i - 1), g.by), pay = Math.min(left, needed(g.target, g.bal, n, g.r)); g.bal = g.bal * (1 + g.r) + pay; left -= pay; if (i === 1) o.pay = pay; if (g.bal >= g.target - 50) o.done = month; }
+      if (month <= g.by) o.at = Math.min(g.bal, g.target);
+    }
+  }
+  return out;
 }
 
 // How one category behaves against its budget. v: spending per month. A 5% margin keeps noise out.

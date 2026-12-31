@@ -88,4 +88,13 @@ await ok('scenario without allowances: cost stays, changes or disappears', () =>
 await ok('wealth: values carry forward, debts count against, new items are not gains', () => {
   const w = { items: [{ id: 'a', kind: 'cash' }, { id: 'b', kind: 'invest' }, { id: 'd', kind: 'debt' }], values: { a: { '2025-01': 100, '2025-03': 150 }, b: { '2025-03': 1000 }, d: { '2025-01': 80, '2025-02': 60 } } };
   assert.equal(M.wealthAt(w, '2024-12').n, 0); assert.equal(M.wealthAt(w, '2025-02').net, 40); const x = M.wealthAt(w, '2025-04', 500); assert.deepEqual([x.net, x.ready, x.assets, x.debt], [1590, 650, 1650, 60]); assert.deepEqual(M.wealthMonths(w), ['2025-01', '2025-02', '2025-03']); assert.deepEqual(M.wealthChange(w, '2025-01', '2025-03'), { net: 70, saved: 50, n: 2 }); });
+await ok('goals: money goes in order of priority, dates follow, a finished goal frees its share', () => {
+  assert.equal(M.addMonths('2026-11', 14), '2028-01'); assert.equal(M.monthsUntil('2026-11', '2028-01'), 14); assert.equal(M.needed(120000, 0, 12), 10000); assert.equal(M.needed(100, 200, 5), 0);
+  const p = M.needed(100000, 20000, 24, .01); let b = 20000; for (let i = 0; i < 24; i++) b = b * 1.01 + p; assert(Math.abs(b - 100000) < 1);
+  const l = [{ id: 'a', target: 120000, have: 0, by: '2026-12' }, { id: 'b', target: 240000, have: 0, by: '2027-12' }];
+  let f = M.forecast(l, 20000, '2025-12'); assert.deepEqual([f.a.pay, f.a.need, f.a.done], [10000, 10000, '2026-12']); assert.deepEqual([f.b.pay, f.b.done], [10000, '2027-12']);
+  f = M.forecast(l, 12000, '2025-12'); assert.equal(f.a.done, '2026-12'); assert.equal(f.b.pay, 2000); assert.equal(f.b.at, 12 * 2000 + 12 * 12000); assert.equal(f.b.done, '2028-06');
+  f = M.forecast(l, 0, '2025-12'); assert.deepEqual([f.a.done, f.a.pay, f.a.at], [null, 0, 0]);
+  f = M.forecast([{ id: 'x', target: 100, have: 100, by: '2027-01' }, { id: 'old', target: 50000, have: 0, by: '2024-01' }], 10000, '2025-12'); assert.deepEqual([f.x.done, f.x.need, f.old.need, f.old.done], ['2025-12', 0, 50000, '2026-05']); });
+await ok('settings: goals of both sides are kept', () => { const a = M.newSettings(), b = M.newSettings(); a.goals = [{ id: '1', target: 5 }]; b.goals = [{ id: '1', target: 4 }, { id: '2', target: 9 }]; b.rates = { 'GBP>EUR': 2 }; const c = M.combine(a, b); assert.deepEqual(c.goals.map(g => g.target), [5, 9]); assert.equal(c.rates['GBP>EUR'], 2); });
 console.log(n, 'passed');
